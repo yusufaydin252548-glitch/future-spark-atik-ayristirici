@@ -30,7 +30,7 @@ Kamera → MobileNet V2 → 1280 sayılık "parmak izi" ─┬→ 4 sınıflı a
                                                       doğru geri dönüşüm kutusu
 ```
 
-Hazır MobileNet V2 modelinin üstüne, 15.000 atık görüntüsüyle eğittiğimiz küçük bir sınıflandırıcı ekledik. Öğretilen eşyalar modeli yeniden eğitmez; yeni görüntü, kaydedilen örneklere benzerliğiyle tanınır.
+Hazır MobileNet V2 modelinin üstüne, 15.000 atık görüntüsüyle eğittiğim küçük bir sınıflandırıcı ekledim. Öğretilen eşyalar modeli yeniden eğitmez; yeni görüntü, kaydedilen örneklere benzerliğiyle tanınır.
 
 **Kullanılanlar:** JavaScript, TensorFlow.js, Netlify Functions, Netlify Blobs
 
@@ -41,7 +41,7 @@ Hazır MobileNet V2 modelinin üstüne, 15.000 atık görüntüsüyle eğittiği
 | Her görüntüde karar verdiğinde doğruluk | %86,3 |
 | Yalnızca %70 ve üzeri güvenle karar verdiğinde doğruluk | %92,6 (görüntülerin %81,6'sı) |
 
-Bu sonuçlar veri setinin kendi fotoğraflarına aittir. Gerçek kamerada ışık, açı ve arka plan sonucu değiştirir; sınıf ortamındaki doğruluğu henüz ölçmedik.
+Bu sonuçlar veri setinin kendi fotoğraflarına aittir. Gerçek kamerada ışık, açı ve arka plan sonucu değiştirir; sınıf ortamındaki doğruluğu henüz ölçmedim.
 
 ## Bilgisayarında çalıştır
 
@@ -74,9 +74,11 @@ Eğitmen onay sayfası bu depoda yer almaz.
 ## Bilinen sınırlar
 
 - "Atık yok" sınıfı henüz yok; uygulama başlangıçta arka planı öğrenir, yine de boş zemine bazen "kâğıt" diyebilir.
-- Malzemeyi değil görüntüyü değerlendirir; cam ile plastiği karıştırabilir. Denemelerimizde yeşil bir plastik şişeye "cam" dedi.
+- Malzemeyi değil görüntüyü değerlendirir; cam ile plastiği karıştırabilir. Denemelerimde yeşil bir plastik şişeye "cam" dedi.
 - Eşya adı filtresi her uygunsuz sözcüğü yakalayamaz; bu yüzden eğitmen onayı gerekir.
 
-## Ekip ve lisanslar
+## Geliştiren ve lisans
 
-Future Spark ekibi tarafından geliştirildi. Kullanılan model, veri seti ve yazı tiplerinin lisansları: [LICENSES.md](LICENSES.md)
+[Ngolo7aydin](https://github.com/yusufaydin252548-glitch) tarafından geliştirildi.
+
+Bu proje açık kaynaktır: [MIT lisansıyla](LICENSE) kullanabilir, değiştirebilir ve paylaşabilirsin. Kullanılan model, veri seti, yazı tipleri ve ekran görüntüsündeki fotoğraf kendi lisanslarına tabidir: [LICENSES.md](LICENSES.md)

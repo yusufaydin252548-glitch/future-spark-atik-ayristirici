@@ -2,6 +2,7 @@
   "name": "future-spark-atik-ayristirici",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Future Spark - Yapay Zeka Atik Ayristirici: ortak esya havuzu (Netlify Functions + Blobs)",
   "engines": {
     "node": ">=22.12"
