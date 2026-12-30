@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yapay Zekâ Atık Ayrıştırıcı | Future Spark</title>
+  <meta name="description" content="Future Spark ekibinin ortaokul atölyesi için hazırladığı yapay zekâ atık ayrıştırıcı. Kameraya bir nesne tut, yapay zekâ hangi atık olduğunu tahmin etsin.">
+
+  <!-- Yazı tipleri: Baloo 2 (başlıklar) ve Nunito (metin). İkisi de Türkçe karakterleri (ş ğ ı İ ö ü ç) destekler.
+       Yüklenemezse style.css içindeki sistem yazı tipleri devreye girer. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <!-- Sekme simgesi (satır içi; ayrı dosya istemez) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23F59E0B'/%3E%3Cpath d='M12 4l1.8 6.2L20 12l-6.2 1.8L12 20l-1.8-6.2L4 12l6.2-1.8z' fill='%230F172A'/%3E%3C/svg%3E">
+</head>
+<body>
+
+  <!-- Simge takımı: tüm simgeler satır içi SVG, emoji yok. Her yerde <use href="#..."> ile kullanılır. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-kivilcim" viewBox="0 0 24 24"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+      <symbol id="i-kamera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+      <symbol id="i-baslat" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+      <symbol id="i-durdur" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+      <symbol id="i-sifirla" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+      <symbol id="i-bekle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></symbol>
+      <symbol id="i-uyari" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+      <!-- Kategori simgeleri -->
+      <symbol id="i-plastik" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="M10 2v3l-2 3v13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V8l-2-3V2"/><path d="M8 13h8"/></symbol>
+      <symbol id="i-kagit" viewBox="0 0 24 24"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5"/><path d="M9 13h6"/><path d="M9 17h6"/></symbol>
+      <symbol id="i-cam" viewBox="0 0 24 24"><path d="M5 3h14l-1.6 16.5a2 2 0 0 1-2 1.5H8.6a2 2 0 0 1-2-1.5z"/><path d="M6.2 9h11.6"/></symbol>
+      <symbol id="i-diger" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></symbol>
+      <symbol id="i-belirsiz" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+      <symbol id="i-toplam" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+      <symbol id="i-bos" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></symbol>
+      <!-- Eşya öğretme paneli simgeleri -->
+      <symbol id="i-ogret" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></symbol>
+      <symbol id="i-sil" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+      <symbol id="i-indir" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></symbol>
+      <symbol id="i-yukle" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></symbol>
+      <symbol id="i-asagi" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="ust">
+    <div class="sayfa ust-ic">
+      <svg class="ust-logo" aria-hidden="true" focusable="false"><use href="#i-kivilcim"/></svg>
+      <div>
+        <p class="ust-ekip">Future Spark</p>
+        <h1 class="ust-baslik">Yapay Zekâ Atık Ayrıştırıcı</h1>
+      </div>
+    </div>
+  </header>
+
+  <main class="sayfa ana">
+
+    <!-- SOL: kamera ve kontroller -->
+    <section class="kart kamera-kart" aria-labelledby="kamera-baslik">
+      <h2 id="kamera-baslik" class="gizli">Kamera</h2>
+
+      <div class="kamera-alan">
+        <!-- app.js kamera akışını bu öğeye bağlar (sözleşme 5.2). -->
+        <video id="kamera" playsinline muted autoplay aria-label="Kamera görüntüsü"></video>
+        <!-- Odak kutusu: eşya ÖĞRETİRKEN bu çerçevenin içine konur (el ve arka plan örneğe karışmasın).
+             Tanırken sayfa bütün görüntüyü tarar. Konumu app.js yerleştirir. -->
+        <div id="odak-kutu" class="odak-kutu" hidden aria-hidden="true"></div>
+        <!-- Otomatik ortam adımı (atik:ortam): kamera açılınca ~3 sn, yazıyı ogret-arayuz.js yönetir. -->
+        <div id="ortam-yazi" class="ortam-yazi" role="status" aria-live="polite" hidden>
+          <strong>Atığı şimdilik indir, ortam tanınıyor…</strong>
+          <span id="ortam-say"></span>
+        </div>
+        <div id="kamera-bos" class="kamera-bos">
+          <svg class="kamera-bos-ikon" aria-hidden="true" focusable="false"><use href="#i-kamera"/></svg>
+          <p id="kamera-bos-yazi">Kamerayı başlatmak için aşağıdaki düğmeye bas.</p>
+        </div>
+      </div>
+
+      <button id="btn-ortam" class="dugme dugme-kucuk ortam-dugme" type="button" hidden>Ortamı yenile</button>
+
+      <p class="kamera-ipucu">İpucu: Kameraya aynı anda <strong>tek nesne</strong> göster. İki nesne birden olunca yapay zekâ şaşırabilir. Yeni eşya öğretirken eşyayı <strong>kesikli çerçevenin içine</strong> koy.</p>
+
+      <!-- Durum göstergesi (atik:durum) -->
+      <p id="durum" class="durum" data-durum="bosta" role="status" aria-live="polite">
+        <span class="durum-nokta" aria-hidden="true"></span>
+        <span id="durum-yazi">Hazır. Başlat düğmesine bas.</span>
+      </p>
+
+      <!-- Hata kutusu: sadece sorun olduğunda görünür -->
+      <div id="hata" class="hata" role="alert" hidden>
+        <svg class="hata-ikon" aria-hidden="true" focusable="false"><use href="#i-uyari"/></svg>
+        <div>
+          <p id="hata-baslik" class="hata-baslik"></p>
+          <p id="hata-metin" class="hata-metin"></p>
+          <p id="hata-ayrinti" class="hata-ayrinti" hidden></p>
+        </div>
+      </div>
+
+      <div class="dugmeler">
+        <button id="btn-baslat" class="dugme dugme-baslat" type="button">
+          <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use id="btn-baslat-ikon" href="#i-baslat"/></svg>
+          <span id="btn-baslat-yazi">Başlat</span>
+        </button>
+        <button id="btn-sifirla" class="dugme dugme-ikincil" type="button">
+          <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-sifirla"/></svg>
+          <span>Sayaçları sıfırla</span>
+        </button>
+      </div>
+
+      <div class="ayar">
+        <div class="ayar-ust">
+          <label for="esik" class="ayar-ad">Emin olma seviyesi</label>
+          <output id="esik-deger" class="ayar-deger" for="esik">%50</output>
+        </div>
+        <input id="esik" class="ayar-kaydirici" type="range" min="10" max="95" step="5" value="50" aria-describedby="esik-aciklama">
+        <p id="esik-aciklama" class="ayar-aciklama">Yapay zekâ en az bu kadar emin olmazsa &ldquo;Emin değilim&rdquo; der. Seviyeyi yükseltirsen daha seçici olur, düşürürsen daha çabuk karar verir.</p>
+      </div>
+    </section>
+
+    <!-- SAĞ: tahmin ve atık kutuları -->
+    <div class="sag">
+
+      <section id="tahmin" class="kart tahmin kutu" data-kategori="bos" aria-labelledby="tahmin-baslik">
+        <h2 id="tahmin-baslik" class="bolum-baslik">Yapay zekâ ne diyor?</h2>
+
+        <div class="tahmin-ana">
+          <span class="rozet" aria-hidden="true">
+            <svg class="rozet-ikon" focusable="false"><use id="tahmin-ikon" href="#i-bos"/></svg>
+          </span>
+          <!-- Sadece bu satır sesli okuyucuya duyurulur; yazı kategori değişince güncellenir. -->
+          <p id="tahmin-yazi" class="tahmin-yazi" aria-live="polite">Henüz bir nesne görmedim.</p>
+        </div>
+
+        <!-- Öğretilen eşya tanınınca dolar (atik:tahmin kaynak:"ogretilen"). Kapsayıcı hep sayfada kalır, içeriği değişince duyurulur. -->
+        <div id="ogretilen-kap" aria-live="polite">
+          <p id="ogretilen-satir" class="ogretilen-satir" hidden>
+            <span class="ogretilen-rozet"><svg class="ikon" aria-hidden="true" focusable="false"><use href="#i-ogret"/></svg>Öğretilen</span>
+            <span><span id="ogretilen-etiket">Öğrettiğin eşya:</span> <strong id="ogretilen-ad" class="ogretilen-ad"></strong></span>
+          </p>
+        </div>
+
+        <div class="guven">
+          <div class="guven-ust">
+            <span class="guven-ad">Güven</span>
+            <span id="guven-yuzde" class="guven-yuzde">%0</span>
+          </div>
+          <div class="cubuk" aria-hidden="true">
+            <span id="guven-dolgu" class="cubuk-dolgu"></span>
+            <span id="esik-isaret" class="esik-isaret" title="Emin olma seviyesi"></span>
+          </div>
+          <p class="guven-not">Dikey çizgi, ayarladığın emin olma seviyesini gösterir.</p>
+        </div>
+
+        <div class="model-gordu">
+          <h3 class="alt-baslik">Model ne gördü?</h3>
+          <p class="model-satir">En yüksek tahmin: <strong id="etiket-ham" class="ham-etiket">-</strong></p>
+          <ol id="ilk3" class="ilk3" aria-label="Modelin en yüksek üç tahmini">
+            <li class="ilk3-satir"><span class="ilk3-etiket">-</span><span class="cubuk cubuk-ince" aria-hidden="true"><span class="cubuk-dolgu"></span></span><span class="ilk3-yuzde">%0</span></li>
+            <li class="ilk3-satir"><span class="ilk3-etiket">-</span><span class="cubuk cubuk-ince" aria-hidden="true"><span class="cubuk-dolgu"></span></span><span class="ilk3-yuzde">%0</span></li>
+            <li class="ilk3-satir"><span class="ilk3-etiket">-</span><span class="cubuk cubuk-ince" aria-hidden="true"><span class="cubuk-dolgu"></span></span><span class="ilk3-yuzde">%0</span></li>
+          </ol>
+          <p id="ogretilen-not" class="model-not" hidden>Bu eşyayı sen öğrettin, o yüzden adı senin yazdığın gibi görünür. Yukarıdaki liste modelin kendi tahminleridir.</p>
+          <p class="model-not">Yapay zekâ kesin bilmez, olasılık hesaplar. Model nesne adlarını İngilizce öğrenmiştir. Türkçe karşılığını biz ekledik, parantez içinde modelin kendi adı yazar.</p>
+        </div>
+      </section>
+
+      <section class="sayac-bolum" aria-labelledby="sayac-baslik">
+        <h2 id="sayac-baslik" class="bolum-baslik">Atık kutuları</h2>
+        <div class="kutular">
+          <div class="kutu kart-kutu" data-kategori="plastik">
+            <svg class="kutu-ikon" aria-hidden="true" focusable="false"><use href="#i-plastik"/></svg>
+            <p class="kutu-ad">Plastik</p>
+            <p id="sayac-plastik" class="kutu-sayi">0</p>
+          </div>
+          <div class="kutu kart-kutu" data-kategori="kagit">
+            <svg class="kutu-ikon" aria-hidden="true" focusable="false"><use href="#i-kagit"/></svg>
+            <p class="kutu-ad">Kâğıt</p>
+            <p id="sayac-kagit" class="kutu-sayi">0</p>
+          </div>
+          <div class="kutu kart-kutu" data-kategori="cam">
+            <svg class="kutu-ikon" aria-hidden="true" focusable="false"><use href="#i-cam"/></svg>
+            <p class="kutu-ad">Cam</p>
+            <p id="sayac-cam" class="kutu-sayi">0</p>
+          </div>
+          <div class="kutu kart-kutu" data-kategori="diger">
+            <svg class="kutu-ikon" aria-hidden="true" focusable="false"><use href="#i-diger"/></svg>
+            <p class="kutu-ad">Diğer</p>
+            <p id="sayac-diger" class="kutu-sayi">0</p>
+          </div>
+          <div class="kutu kart-kutu" data-kategori="toplam">
+            <svg class="kutu-ikon" aria-hidden="true" focusable="false"><use href="#i-toplam"/></svg>
+            <p class="kutu-ad">Toplam</p>
+            <p id="sayac-toplam" class="kutu-sayi" role="status" aria-live="polite">0</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ALT (tam genişlik): öğrencilerin ana görevi, yapay zekâya yeni eşya öğretme (sözleşme 9.5). Kodu ogret-arayuz.js. -->
+    <section id="ogret" class="kart ogret" aria-labelledby="ogret-baslik">
+      <div class="ogret-ust">
+        <span class="ogret-ust-ikon" aria-hidden="true"><svg class="ikon"><use href="#i-ogret"/></svg></span>
+        <div>
+          <h2 id="ogret-baslik" class="bolum-baslik">Yapay zekâya yeni eşya öğret</h2>
+          <p class="ogret-giris">Yapay zekâ senin eşyanı ilk başta tanımaz. Ona eşyanın adını ve hangi atık kutusuna girdiğini öğret!</p>
+        </div>
+      </div>
+
+      <p id="ogret-kapali" class="ogret-kapali" role="status" hidden>
+        <svg class="ikon" aria-hidden="true" focusable="false"><use href="#i-uyari"/></svg>
+        <span>Bu özellik şu an kullanılamıyor.</span>
+      </p>
+
+      <div id="ogret-govde" class="ogret-govde">
+
+        <div class="ogret-sol">
+          <form id="ogret-form" class="ogret-form" novalidate autocomplete="off">
+
+            <!-- Adım 1 -->
+            <div class="adim">
+              <label for="ogret-ad" class="adim-baslik">1. Eşyanın adı</label>
+              <input id="ogret-ad" class="alan" type="text" maxlength="30" autocomplete="off" spellcheck="false" placeholder="Örnek: Cam kavanoz" aria-describedby="ogret-ad-hata">
+              <span id="ogret-ad-say" class="alan-say" aria-hidden="true">0 / 30</span>
+              <div id="ogret-ad-hata" class="mesaj-kap" role="alert"></div>
+            </div>
+
+            <!-- Adım 2 -->
+            <fieldset id="ogret-kat" class="adim" aria-describedby="ogret-kat-hata">
+              <legend class="adim-baslik">2. Hangi atık kutusuna girer?</legend>
+              <div class="secenekler">
+                <div class="secenek kat" data-kategori="plastik">
+                  <input class="secenek-girdi" type="radio" name="ogret-kat" id="kat-plastik" value="plastik">
+                  <label class="secenek-etiket" for="kat-plastik"><svg class="ikon secenek-ikon" aria-hidden="true" focusable="false"><use href="#i-plastik"/></svg><span>Plastik</span><svg class="ikon secenek-tik" aria-hidden="true" focusable="false"><use href="#i-toplam"/></svg></label>
+                </div>
+                <div class="secenek kat" data-kategori="kagit">
+                  <input class="secenek-girdi" type="radio" name="ogret-kat" id="kat-kagit" value="kagit">
+                  <label class="secenek-etiket" for="kat-kagit"><svg class="ikon secenek-ikon" aria-hidden="true" focusable="false"><use href="#i-kagit"/></svg><span>Kâğıt</span><svg class="ikon secenek-tik" aria-hidden="true" focusable="false"><use href="#i-toplam"/></svg></label>
+                </div>
+                <div class="secenek kat" data-kategori="cam">
+                  <input class="secenek-girdi" type="radio" name="ogret-kat" id="kat-cam" value="cam">
+                  <label class="secenek-etiket" for="kat-cam"><svg class="ikon secenek-ikon" aria-hidden="true" focusable="false"><use href="#i-cam"/></svg><span>Cam</span><svg class="ikon secenek-tik" aria-hidden="true" focusable="false"><use href="#i-toplam"/></svg></label>
+                </div>
+                <div class="secenek kat" data-kategori="diger">
+                  <input class="secenek-girdi" type="radio" name="ogret-kat" id="kat-diger" value="diger">
+                  <label class="secenek-etiket" for="kat-diger"><svg class="ikon secenek-ikon" aria-hidden="true" focusable="false"><use href="#i-diger"/></svg><span>Diğer</span><svg class="ikon secenek-tik" aria-hidden="true" focusable="false"><use href="#i-toplam"/></svg></label>
+                </div>
+              </div>
+              <div id="ogret-kat-hata" class="mesaj-kap" role="alert"></div>
+            </fieldset>
+
+            <!-- Adım 3 -->
+            <div class="adim">
+              <h3 id="ogret-adim3" class="adim-baslik">3. Eşyayı kameraya tut</h3>
+              <p class="adim-aciklama">Eşyayı kameranın önüne getir ve <strong>Örnek çek</strong> düğmesine bas. Yaklaşık 5 saniye sürer. Çekerken eşyayı yavaşça <strong>çevir</strong> ve hafifçe eğ.</p>
+              <div class="cek-satir">
+                <button id="btn-ogret-cek" class="dugme dugme-ogret" type="submit" aria-describedby="ogret-kamera-uyari">
+                  <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-kamera"/></svg>
+                  <span>Örnek çek</span>
+                </button>
+                <div id="ogret-kamera-uyari" class="mesaj-kap" role="status"></div>
+              </div>
+              <div id="ogret-ilerleme" class="ilerleme" hidden>
+                <div class="ilerleme-ust">
+                  <p id="ogret-ilerleme-yazi" class="ilerleme-say" aria-live="polite">0 / 20</p>
+                  <p class="ilerleme-ipucu">Eşyayı yavaşça çevir ve hafifçe eğ.</p>
+                </div>
+                <div class="ilerleme-cubuk" role="progressbar" aria-labelledby="ogret-ilerleme-yazi" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span class="ilerleme-dolgu"></span></div>
+              </div>
+              <div id="ogret-sonuc" class="mesaj-kap" role="status"></div>
+              <div id="ogret-hata" class="mesaj-kap" role="alert"></div>
+            </div>
+          </form>
+
+          <div class="ogret-ipucu">
+            <svg class="ikon" aria-hidden="true" focusable="false"><use href="#i-ogret"/></svg>
+            <p>Her eşyayı farklı açılardan ve farklı uzaklıklardan göster. Ne kadar çok örnek, o kadar iyi öğrenir.</p>
+          </div>
+
+          <!-- Arka plan örneği -->
+          <div class="arka kat" data-kategori="arkaplan">
+            <button id="btn-arka-cek" class="dugme dugme-kucuk" type="button" aria-describedby="arka-aciklama">
+              <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-bos"/></svg>
+              <span>Arka plan örneği çek</span>
+            </button>
+            <p id="arka-aciklama" class="arka-aciklama">Eşya yokken boş arka planı da öğret. Böylece yapay zekâ boş yere eşya görmez.</p>
+            <div id="arka-kamera-uyari" class="mesaj-kap" role="status"></div>
+            <div id="arka-ilerleme" class="ilerleme" hidden>
+              <div class="ilerleme-ust">
+                <p id="arka-ilerleme-yazi" class="ilerleme-say" aria-live="polite">0 / 20</p>
+                <p class="ilerleme-ipucu">Kameraya boş arka planı göster.</p>
+              </div>
+              <div class="ilerleme-cubuk" role="progressbar" aria-labelledby="arka-ilerleme-yazi" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span class="ilerleme-dolgu"></span></div>
+            </div>
+            <div id="arka-sonuc" class="mesaj-kap" role="status"></div>
+            <div id="arka-hata" class="mesaj-kap" role="alert"></div>
+          </div>
+        </div>
+
+        <div class="ogret-sag">
+          <div class="liste-kutu">
+            <div class="liste-ust">
+              <h3 id="liste-baslik" class="alt-baslik" tabindex="-1">Öğrettiklerim</h3>
+              <span id="liste-sayi" class="liste-sayi"></span>
+            </div>
+            <p id="liste-bos" class="liste-bos">Henüz bir eşya öğretmedin.</p>
+            <ul id="ogret-liste" class="ogret-liste" aria-labelledby="liste-baslik" hidden></ul>
+            <div id="liste-mesaj" class="mesaj-kap" role="status"></div>
+          </div>
+
+          <!-- Ortak havuz (sözleşme 10): eğitmenin onayladığı, herkesin öğrettiği eşyalar. Salt okunur; kodu senkron.js ve ogret-arayuz.js. -->
+          <div id="ortak-kutu" class="liste-kutu ortak-kutu">
+            <div class="liste-ust">
+              <h3 id="ortak-baslik" class="alt-baslik">Herkesin öğrettikleri</h3>
+              <span id="ortak-sayi" class="liste-sayi"></span>
+            </div>
+            <div id="ortak-bilgi" class="mesaj-kap" role="status"></div>
+            <p id="ortak-bos" class="liste-bos">Henüz ortak bir eşya yok. Eğitmen onaylayınca eşyalar burada görünür.</p>
+            <ul id="ortak-liste" class="ogret-liste" aria-labelledby="ortak-baslik" hidden></ul>
+          </div>
+
+          <details id="ogret-gelismis" class="gelismis">
+            <summary>Gelişmiş<svg class="ikon" aria-hidden="true" focusable="false"><use href="#i-asagi"/></svg></summary>
+            <div class="gelismis-icerik">
+              <div class="gel-satir">
+                <button id="btn-disa" class="dugme dugme-ikincil dugme-kucuk" type="button" aria-describedby="disa-aciklama">
+                  <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-indir"/></svg><span>Dışa aktar</span>
+                </button>
+                <p id="disa-aciklama" class="gel-aciklama">Öğrettiklerini bir dosyaya kaydeder (future-spark-esyalar.json).</p>
+              </div>
+              <div class="gel-satir">
+                <button id="btn-ice" class="dugme dugme-ikincil dugme-kucuk" type="button" aria-describedby="ice-aciklama">
+                  <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-yukle"/></svg><span>İçe aktar</span>
+                </button>
+                <p id="ice-aciklama" class="gel-aciklama">Daha önce kaydettiğin dosyayı seç. En fazla 5 MB.</p>
+                <input id="ogret-dosya" type="file" accept=".json,application/json" hidden tabindex="-1">
+              </div>
+              <div class="gel-satir">
+                <button id="btn-hepsini-sil" class="dugme dugme-tehlike dugme-kucuk" type="button" aria-describedby="hepsi-aciklama">
+                  <svg class="dugme-ikon" aria-hidden="true" focusable="false"><use href="#i-sil"/></svg><span>Hepsini sil</span>
+                </button>
+                <p id="hepsi-aciklama" class="gel-aciklama">Öğrettiğin bütün eşyaları siler.</p>
+              </div>
+              <div id="gelismis-mesaj" class="mesaj-kap" role="status"></div>
+            </div>
+          </details>
+
+          <p class="ogret-not">Fotoğraf hiçbir yere gönderilmez ve saklanmaz, sadece sayılar kaydedilir. Öğrettiğin eşyanın adı, atık türü ve bu sayılar eğitmenin onayına gönderilir. Eğitmen onaylarsa herkes görür. Ortak kayıt kullanılamıyorsa eşyaların bu cihazda kalır.</p>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer class="alt">
+    <div class="sayfa">
+      <p><strong>Future Spark</strong> &middot; Ortaokul yapay zekâ atölyesi</p>
+      <p class="alt-not">Kamera görüntün cihazında kalır, hiçbir yere gönderilmez.</p>
+    </div>
+  </footer>
+
+  <!-- "Hepsini sil" onay penceresi (erişilebilir: odak içeri girer, Esc kapatır, odak düğmeye döner) -->
+  <dialog id="ogret-onay" class="onay" aria-labelledby="onay-baslik" aria-describedby="onay-metin">
+    <form method="dialog" class="onay-form">
+      <h2 id="onay-baslik" class="bolum-baslik">Hepsini sil</h2>
+      <p id="onay-metin" class="onay-metin">Öğrettiğin tüm eşyalar silinecek. Emin misin?</p>
+      <div class="onay-dugmeler">
+        <button id="btn-onay-iptal" class="dugme dugme-ikincil dugme-kucuk" type="submit" value="iptal" autofocus>Vazgeç</button>
+        <button id="btn-onay-evet" class="dugme dugme-tehlike-dolu dugme-kucuk" type="submit" value="evet">Evet, hepsini sil</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Sözleşme bölüm 2 ve 9.1: script sırası aynen böyle olmalı. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+  <script src="labels.js"></script>
+  <!-- Eşya adı kuralları (sözleşme 10.2): öğretme paneli, senkron.js ve ortak eşya süzgeci kullanır. -->
+  <script src="ad-kurallari.js"></script>
+  <script src="merkez.js"></script>
+  <script src="ogret.js"></script>
+  <!-- Doğrusal kafa (4 sınıflı karar, MobileNet V2 vektörü üstünde): app.js'ten önce yüklenir. -->
+  <script src="kafa.js"></script>
+  <script src="app.js"></script>
+  <!-- Türkçe etiket sözlüğü: sadece arayüz kullanır, app.js'ten sonra yüklenmesi sorun değil. -->
+  <script src="etiketler-tr.js"></script>
+  <!-- Ortak eşya havuzu eşitlemesi (sözleşme 10.4): ogret.js ve ad-kurallari.js'ten sonra, arayüzden önce. -->
+  <script src="senkron.js"></script>
+  <!-- Eşya öğretme panelinin kodu (window.AtikApp.ogret, window.AtikSenkron ve atik:* olaylarıyla konuşur). -->
+  <script src="ogret-arayuz.js"></script>
+  <noscript><p style="padding:1rem;font-weight:700">Bu sayfanın çalışması için tarayıcında JavaScript açık olmalı.</p></noscript>
+
+  <!-- Arayüz bağlama kodu: app.js ile sadece window.AtikApp ve atik:* olayları üzerinden konuşur. -->
+  <script>
+    (function () {
+      "use strict";
+
+      function al(id) { return document.getElementById(id); }
+
+      var el = {
+        durum: al("durum"), durumYazi: al("durum-yazi"),
+        kameraBos: al("kamera-bos"), kameraBosYazi: al("kamera-bos-yazi"),
+        hata: al("hata"), hataBaslik: al("hata-baslik"), hataMetin: al("hata-metin"), hataAyrinti: al("hata-ayrinti"),
+        btnBaslat: al("btn-baslat"), btnBaslatIkon: al("btn-baslat-ikon"), btnBaslatYazi: al("btn-baslat-yazi"),
+        btnSifirla: al("btn-sifirla"),
+        esik: al("esik"), esikDeger: al("esik-deger"), esikIsaret: al("esik-isaret"),
+        tahmin: al("tahmin"), tahminIkon: al("tahmin-ikon"), tahminYazi: al("tahmin-yazi"),
+        guvenYuzde: al("guven-yuzde"), guvenDolgu: al("guven-dolgu"),
+        etiketHam: al("etiket-ham"), ilk3: al("ilk3").children,
+        ogretilenSatir: al("ogretilen-satir"), ogretilenAd: al("ogretilen-ad"), ogretilenEtiket: al("ogretilen-etiket"), ogretilenNot: al("ogretilen-not"),
+        sayac: { plastik: al("sayac-plastik"), kagit: al("sayac-kagit"), cam: al("sayac-cam"), diger: al("sayac-diger"), toplam: al("sayac-toplam") }
+      };
+
+      // Sözleşme bölüm 3'teki kategori metinleri ve simgeleri
+      var KATEGORILER = {
+        plastik:  { yazi: "Bu bir plastik atık!", ikon: "#i-plastik" },
+        kagit:    { yazi: "Bu bir kâğıt atık!", ikon: "#i-kagit" },
+        cam:      { yazi: "Bu bir cam atık!", ikon: "#i-cam" },
+        diger:    { yazi: "Bu atık türü tanımlı değil", ikon: "#i-diger" },
+        belirsiz: { yazi: "Emin değilim, nesneyi biraz yaklaştır", ikon: "#i-belirsiz" }
+      };
+      // Öğrenci "Diğer" kutusuna girer dediği eşya için "tanımlı değil" demek yanlış olur (sözleşme 9.4: kategori diger olabilir)
+      var OGRETILEN_DIGER = { yazi: "Bu eşya Diğer kutusuna girer", ikon: "#i-diger" };
+      // Birden fazla nesne olabilir (atik:tahmin içinde karisik: true)
+      var KARISIK = { yazi: "Birden fazla nesne görmüş olabilirim. Birini göster.", ikon: "#i-belirsiz" };
+
+      // ---- Etiket gösterimi: Türkçe ad + parantez içinde modelin kendi (İngilizce) adı ----
+      // etiketler-tr.js yüklenmediyse ya da sınıf sözlükte yoksa İngilizce ilk ad gösterilir.
+      function ilkAd(etiket) { return String(etiket || "").split(",")[0].trim(); }
+      function etiketGoster(etiket) {
+        if (!etiket) return "-";
+        var sozluk = window.ATIK_ETIKET_TR || {};
+        var gizli = window.ATIK_ETIKET_INGILIZCE_GIZLI || [];
+        var tr = sozluk[etiket];
+        var en = ilkAd(etiket);
+        if (!tr) return en;
+        if (gizli.indexOf(etiket) !== -1) return tr;           // sadece Türkçe
+        if (tr.toLowerCase() === en.toLowerCase()) return tr;
+        return tr + " (" + en + ")";
+      }
+      var BOS_YAZI = "Henüz bir nesne görmedim.";
+
+      // atik:durum metinleri
+      var DURUM_YAZILARI = {
+        "bosta": "Hazır. Başlat düğmesine bas.",
+        "model-yukleniyor": "Yapay zekâ modeli yükleniyor, biraz bekle…",
+        "kamera-aciliyor": "Kamera açılıyor…",
+        "calisiyor": "Çalışıyor. Kameraya bir nesne göster.",
+        "durdu": "Durduruldu. Yeniden başlatabilirsin.",
+        "hata": "Bir sorun var."
+      };
+
+      // Hata kodlarına göre çocuğun anlayacağı yönlendirmeler
+      var HATALAR = {
+        "kamera-izni": {
+          baslik: "Kameraya izin verilmedi",
+          metin: "Adres çubuğunun yanındaki kamera simgesine tıkla ve \"İzin ver\" seçeneğini seç. Sonra sayfayı yenile (F5) ve Başlat düğmesine bas.",
+          kamera: "Kamera izni gerekiyor."
+        },
+        "kamera-mesgul": {
+          baslik: "Kamera şu an kullanılamıyor",
+          metin: "Kamerayı başka bir uygulama ya da sekme kullanıyor olabilir. Onu kapat, sonra Tekrar dene düğmesine bas.",
+          kamera: "Kamera açılamadı."
+        },
+        "guvensiz-adres": {
+          baslik: "Bu adreste kamera açılamıyor",
+          metin: "Sayfayı localhost ya da https:// ile başlayan bir adresle aç. Dosyaya çift tıklayarak ya da bir IP adresiyle açarsan tarayıcı kamerayı kapatır. Yardım için öğretmenine sor.",
+          kamera: "Kamera bu adreste açılamıyor."
+        },
+        "kamera-yok": {
+          baslik: "Kamera bulunamadı",
+          metin: "Kameranın takılı olduğundan ve başka bir uygulamanın onu kullanmadığından emin ol. Sonra Tekrar dene düğmesine bas.",
+          kamera: "Kamera bulunamadı."
+        },
+        "model-yuklenemedi": {
+          baslik: "Yapay zekâ modeli yüklenemedi",
+          metin: "İnternet bağlantını kontrol et. Bağlantı varsa biraz bekleyip Tekrar dene düğmesine bas.",
+          kamera: "Yapay zekâ modeli yüklenemedi."
+        },
+        "bilinmeyen": {
+          baslik: "Beklenmeyen bir sorun oldu",
+          metin: "Sayfayı yenile (F5) ve yeniden dene. Sorun sürerse öğretmenine haber ver.",
+          kamera: "Bir sorun oldu."
+        }
+      };
+
+      function yuzde(deger) { return "%" + Math.round(deger * 100); }
+
+      // ---- Hata kutusu ----
+      function hataGoster(baslik, metin, ayrinti) {
+        el.hataBaslik.textContent = baslik;
+        el.hataMetin.textContent = metin;
+        el.hataAyrinti.textContent = ayrinti || "";
+        el.hataAyrinti.hidden = !ayrinti;
+        el.hata.hidden = false;
+      }
+      function hataGizle() { el.hata.hidden = true; }
+
+      // ---- Başlat/Durdur düğmesi: "baslat", "durdur" veya "bekle" ----
+      function butonuAyarla(mod, hataVar) {
+        var ayar = {
+          baslat: { yazi: hataVar ? "Tekrar dene" : "Başlat", ikon: "#i-baslat" },
+          durdur: { yazi: "Durdur", ikon: "#i-durdur" },
+          bekle:  { yazi: "Hazırlanıyor…", ikon: "#i-bekle" }
+        }[mod];
+        el.btnBaslat.dataset.mod = mod;
+        // disabled yerine aria-disabled: klavye odağı düğmede kalır (disabled olunca BODY'ye düşüyordu)
+        el.btnBaslat.setAttribute("aria-disabled", mod === "bekle" ? "true" : "false");
+        el.btnBaslatYazi.textContent = ayar.yazi;
+        el.btnBaslatIkon.setAttribute("href", ayar.ikon);
+      }
+
+      // ---- Tahmin panelini boş hale döndür ----
+      function tahminiSifirla() {
+        el.tahmin.dataset.kategori = "bos";
+        el.tahminIkon.setAttribute("href", "#i-bos");
+        yaziGuncelle(BOS_YAZI);
+        el.guvenYuzde.textContent = "%0";
+        el.guvenDolgu.style.width = "0%";
+        el.etiketHam.textContent = "-";
+        el.etiketHam.title = "";
+        ogretilenGoster(null, false);
+        for (var i = 0; i < el.ilk3.length; i++) satirYaz(el.ilk3[i], "-", 0);
+      }
+
+      // Öğretilen eşya satırı: ad öğrencinin yazdığı metindir, sadece textContent ile yazılır (HTML olarak asla)
+      // ortak: true ise eşyayı başka öğrenciler öğretmiştir (eğitmen onaylı ortak havuz), etiket buna göre değişir.
+      function ogretilenGoster(ad, ortak) {
+        var dolu = typeof ad === "string" && ad !== "";
+        if (dolu && el.ogretilenAd.textContent !== ad) el.ogretilenAd.textContent = ad;
+        var etiket = ortak ? "Ortak eşya:" : "Öğrettiğin eşya:";
+        if (el.ogretilenEtiket.textContent !== etiket) el.ogretilenEtiket.textContent = etiket;
+        var not = ortak
+          ? "Bu eşyayı başka bir öğrenci öğretti ve eğitmen onayladı, o yüzden adı onun yazdığı gibi görünür. Yukarıdaki liste modelin kendi tahminleridir."
+          : "Bu eşyayı sen öğrettin, o yüzden adı senin yazdığın gibi görünür. Yukarıdaki liste modelin kendi tahminleridir.";
+        if (el.ogretilenNot.textContent !== not) el.ogretilenNot.textContent = not;
+        el.ogretilenSatir.hidden = !dolu;
+        el.ogretilenNot.hidden = !dolu;
+      }
+
+      // Aynı yazıyı tekrar yazmayarak ekran okuyucunun gereksiz duyurmasını önler
+      function yaziGuncelle(yazi) {
+        if (el.tahminYazi.textContent !== yazi) el.tahminYazi.textContent = yazi;
+      }
+
+      function satirYaz(satir, etiket, guven) {
+        satir.children[0].textContent = etiket;
+        satir.children[1].firstElementChild.style.width = Math.round(guven * 100) + "%";
+        satir.children[2].textContent = yuzde(guven);
+      }
+
+      // ---- atik:durum ----
+      function durumuIsle(d) {
+        var durum = d.durum;
+        var hataVar = durum === "hata";
+        el.durum.dataset.durum = durum;
+        el.durumYazi.textContent = DURUM_YAZILARI[durum] || DURUM_YAZILARI.bosta;
+
+        // Kamera alanındaki yazı: çalışırken gizlenir
+        el.kameraBos.hidden = durum === "calisiyor";
+        if (durum === "model-yukleniyor" || durum === "kamera-aciliyor") el.kameraBosYazi.textContent = el.durumYazi.textContent;
+        else if (hataVar) el.kameraBosYazi.textContent = (HATALAR[d.hataKodu] || HATALAR.bilinmeyen).kamera;
+        else el.kameraBosYazi.textContent = "Kamerayı başlatmak için aşağıdaki düğmeye bas.";
+
+        if (hataVar) {
+          var h = HATALAR[d.hataKodu] || HATALAR.bilinmeyen;
+          hataGoster(h.baslik, h.metin, d.hataKodu === "bilinmeyen" ? d.mesaj : "");
+        } else {
+          hataGizle();
+        }
+
+        if (durum === "calisiyor") butonuAyarla("durdur");
+        else if (durum === "model-yukleniyor" || durum === "kamera-aciliyor") butonuAyarla("bekle");
+        else butonuAyarla("baslat", hataVar);
+
+        if (durum !== "calisiyor") tahminiSifirla();
+      }
+
+      // ---- atik:tahmin ----
+      function tahminiIsle(d) {
+        var kat = KATEGORILER[d.kategori];
+        if (!kat) return;
+        // Karışık (birden fazla nesne olabilir): sakin "belirsiz" görünümü + özel mesaj
+        // Öğretilen eşya (sözleşme 9.4): kaynak "ogretilen" ve urun varsa ad çevrilmeden gösterilir. Yoksa eski davranış aynen.
+        var ogretilen = d.kaynak === "ogretilen" && !d.karisik;
+        var ogretilenAd = ogretilen ? String((d.urun && d.urun.ad) || d.etiket || "") : "";
+        // Uygunsuz (alkol vb.) bir ad bile gelse ekranda gösterilmez (dışarıdan gelen ad: içe aktarma, ortak havuz)
+        if (ogretilen && window.AtikSenkron && typeof window.AtikSenkron.adGoster === "function") ogretilenAd = window.AtikSenkron.adGoster(ogretilenAd).ad;
+        if (ogretilen && ogretilenAd === "") ogretilen = false;
+        var ortakEsya = ogretilen && !!(d.urun && d.urun.ortak === true);
+        var gorunen = d.karisik ? KARISIK : kat;
+        if (ogretilen && d.kategori === "diger") gorunen = OGRETILEN_DIGER;
+        el.tahmin.dataset.kategori = d.karisik ? "belirsiz" : d.kategori;
+        el.tahminIkon.setAttribute("href", gorunen.ikon);
+        yaziGuncelle(gorunen.yazi);
+        el.guvenYuzde.textContent = yuzde(d.guven);
+        el.guvenDolgu.style.width = Math.round(d.guven * 100) + "%";
+        el.etiketHam.textContent = ogretilen ? ogretilenAd : etiketGoster(d.etiket);
+        el.etiketHam.title = ogretilen ? ogretilenAd : (d.etiket || "");
+        ogretilenGoster(ogretilen ? ogretilenAd : null, ortakEsya);
+        for (var i = 0; i < el.ilk3.length; i++) {
+          var oge = d.ilk3 && d.ilk3[i];
+          if (oge) satirYaz(el.ilk3[i], etiketGoster(oge.etiket), oge.guven);
+          else satirYaz(el.ilk3[i], "-", 0);
+        }
+      }
+
+      // ---- atik:sayac ----
+      function sayaciIsle(d) {
+        ["plastik", "kagit", "cam", "diger", "toplam"].forEach(function (anahtar) {
+          var oge = el.sayac[anahtar];
+          var yeni = String(d[anahtar] || 0);
+          if (oge.textContent === yeni) return;
+          oge.textContent = yeni;
+          oge.classList.remove("artti");
+          void oge.offsetWidth; // animasyonu yeniden başlatmak için
+          oge.classList.add("artti");
+        });
+      }
+
+      // ---- Emin olma seviyesi ----
+      function esigiGuncelle(yuzdeDeger) {
+        el.esikDeger.textContent = "%" + yuzdeDeger;
+        el.esik.setAttribute("aria-valuetext", "yüzde " + yuzdeDeger);
+        el.esikIsaret.style.left = yuzdeDeger + "%";
+      }
+
+      // ---- Başlangıç ----
+      if (!window.AtikApp) {
+        // Sözleşme bölüm 6: app.js yüklenemediyse anlaşılır mesaj göster
+        el.durum.dataset.durum = "hata";
+        el.durumYazi.textContent = "Uygulama yüklenemedi.";
+        el.kameraBosYazi.textContent = "Uygulama yüklenemedi.";
+        hataGoster("Uygulama yüklenemedi", "Sayfayı yenile (F5). Yine olmazsa internet bağlantını kontrol et.");
+        el.btnBaslat.disabled = true;
+        el.btnSifirla.disabled = true;
+        el.esik.disabled = true;
+        esigiGuncelle(Number(el.esik.value));
+        return;
+      }
+
+      window.addEventListener("atik:durum", function (e) { durumuIsle(e.detail || {}); });
+      window.addEventListener("atik:tahmin", function (e) { tahminiIsle(e.detail || {}); });
+      window.addEventListener("atik:sayac", function (e) { sayaciIsle(e.detail || {}); });
+
+      el.btnBaslat.addEventListener("click", function () {
+        if (el.btnBaslat.getAttribute("aria-disabled") === "true") return; // "Hazırlanıyor…" iken tıklama yok sayılır
+        if (el.btnBaslat.dataset.mod === "durdur") {
+          window.AtikApp.durdur();
+          return;
+        }
+        butonuAyarla("bekle");
+        // Olaylar durumu zaten günceller; söz bitince son durumu bir kez daha okuruz
+        window.AtikApp.baslat().then(durumuSenkronla, durumuSenkronla);
+      });
+
+      el.btnSifirla.addEventListener("click", function () { window.AtikApp.sayaciSifirla(); });
+
+      el.esik.addEventListener("input", function () {
+        var v = Number(el.esik.value);
+        esigiGuncelle(v);
+        window.AtikApp.ayarla({ esik: v / 100 });
+      });
+
+      function durumuSenkronla() {
+        var anlik = window.AtikApp.durum();
+        // Hata ayrıntısı olaydan geldiği için hata durumunda dokunmuyoruz
+        if (anlik && anlik.durum && anlik.durum !== "hata") durumuIsle({ durum: anlik.durum, hataKodu: null, mesaj: "" });
+      }
+
+      // app.js'in varsayılan değerlerini arayüze yansıt
+      var ilk = window.AtikApp.durum();
+      if (ilk) {
+        if (typeof ilk.esik === "number") el.esik.value = Math.round(ilk.esik * 100);
+        if (ilk.sayac) sayaciIsle(ilk.sayac);
+      }
+      esigiGuncelle(Number(el.esik.value));
+      tahminiSifirla();
+      durumuIsle({ durum: (ilk && ilk.durum) || "bosta", hataKodu: null, mesaj: "" });
+    })();
+  </script>
+</body>
+</html>

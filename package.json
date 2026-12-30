@@ -1,0 +1,16 @@
+{
+  "name": "future-spark-atik-ayristirici",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Future Spark - Yapay Zeka Atik Ayristirici: ortak esya havuzu (Netlify Functions + Blobs)",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "node --test test/ad-kurallari-test.js test/sunucu-test.js test/ice-disa-test.js test/kafa-test.js",
+    "yerel": "node sunucu/yerel-sunucu.js"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  }
+}

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>app.js testi (calisiyor...)</title>
+<!-- Future Spark - app.js tarayıcı testi (Ajan 2). Parametreler: ?alpha=0.5&dongu=120&kamera=1 -->
+<style>body{font:12px monospace} video{width:160px}</style>
+</head>
+<body>
+<video id="kamera" playsinline muted autoplay></video>
+<pre id="sonuc">bekleniyor...</pre>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<script src="../labels.js"></script>
+<script src="../app.js"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const alpha = q.get('alpha') ? Number(q.get('alpha')) : null;
+  const HEDEF_DONGU = q.get('dongu') ? Number(q.get('dongu')) : 120;
+  const S = { sorgu: location.search, hatalar: [], olaylar: [], durumlar: [], gecersizOlay: [], kontroller: {} };
+  const t0 = performance.now();
+  const ms = () => Math.round(performance.now() - t0);
+  const bekle = (n) => new Promise(r => setTimeout(r, n));
+  function yaz() { const m = JSON.stringify(S, null, 1); document.getElementById('sonuc').textContent = m; try { fetch('/sonuc', { method: 'POST', body: m }).catch(function () {}); } catch (e) { /* yok say */ } }
+
+  window.addEventListener('error', e => S.hatalar.push('error: ' + e.message));
+  window.addEventListener('unhandledrejection', e => S.hatalar.push('reject: ' + (e.reason && e.reason.message || e.reason)));
+  const ce = console.error; console.error = function () { S.hatalar.push('console.error: ' + [].map.call(arguments, String).join(' ')); ce.apply(console, arguments); };
+  const cw = console.warn; S.uyarilar = []; console.warn = function () { S.uyarilar.push([].map.call(arguments, String).join(' ')); cw.apply(console, arguments); };
+
+  // Kamera izlerini ve model.load çağrılarını izle
+  const izler = [];
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const orijinal = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = function (c) {
+      S.getUserMediaKisitlari = JSON.stringify(c);
+      return orijinal(c).then(s => { s.getTracks().forEach(t => izler.push(t)); return s; });
+    };
+  }
+  let loadSayisi = 0;
+  const loadOrijinal = mobilenet.load;
+  let aktif = 0, enFazlaEszamanli = 0, classifySayisi = 0;
+  mobilenet.load = function (o) {
+    loadSayisi++; S.loadSecenek = JSON.stringify(o);
+    return loadOrijinal.call(mobilenet, o).then(function (m) {
+      const c = m.classify.bind(m);
+      m.classify = function () { aktif++; classifySayisi++; enFazlaEszamanli = Math.max(enFazlaEszamanli, aktif); return c.apply(null, arguments).finally(function () { aktif--; }); };
+      return m;
+    });
+  };
+  // ?etiket=yok | bozuk | bos : labels.js yüklenmemiş / bozuk senaryosu
+  const etiketModu = q.get('etiket');
+  if (etiketModu === 'yok') delete window.ATIK_ETIKETLERI;
+  if (etiketModu === 'bozuk') window.ATIK_ETIKETLERI = { plastik: 'water bottle', kagit: [''] };
+  if (etiketModu === 'hepsi') window.ATIK_ETIKETLERI = { plastik: ['a'], kagit: ['a'] };
+  const esikSorgu = q.get('esik') ? Number(q.get('esik')) : null;
+  const kategoriSayim = { plastik: 0, kagit: 0, diger: 0, belirsiz: 0 };
+
+  // ?stub=NotFoundError (vb.): getUserMedia'yı o adlı hatayla reddettirir; ?stub=yok: mediaDevices'ı kaldırır.
+  const stub = q.get('stub');
+  if (stub && stub !== 'yok') {
+    navigator.mediaDevices.getUserMedia = function () { return Promise.reject(new DOMException('sahte', stub)); };
+  } else if (stub === 'yok') {
+    Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
+  }
+
+  // Olay dinleyicileri (biçim doğrulaması dahil)
+  const KAT = ['plastik', 'kagit', 'diger', 'belirsiz'];
+  const DURUMLAR = ['bosta', 'model-yukleniyor', 'kamera-aciliyor', 'calisiyor', 'durdu', 'hata'];
+  const HATAKOD = [null, 'kamera-izni', 'kamera-yok', 'model-yuklenemedi', 'bilinmeyen'];
+  let tahminSayisi = 0, sayacOlaySayisi = 0, sonSayac = null;
+  const bellek = {};
+  window.addEventListener('atik:durum', e => {
+    const d = e.detail;
+    S.durumlar.push({ t: ms(), durum: d.durum, hataKodu: d.hataKodu, mesaj: d.mesaj });
+    if (!(DURUMLAR.includes(d.durum) && HATAKOD.includes(d.hataKodu) && typeof d.mesaj === 'string' && Object.keys(d).sort().join() === 'durum,hataKodu,mesaj')) S.gecersizOlay.push(['durum', d]);
+    if (d.durum === 'hata' && !d.mesaj) S.gecersizOlay.push(['hata mesajsiz', d]);
+    yaz();
+  });
+  window.addEventListener('atik:tahmin', e => {
+    const d = e.detail; tahminSayisi++;
+    kategoriSayim[d.kategori]++;
+    let ok = KAT.includes(d.kategori) && typeof d.etiket === 'string' && d.guven >= 0 && d.guven <= 1 && Array.isArray(d.ilk3) && d.ilk3.length === 3 &&
+      d.ilk3.every(x => typeof x.etiket === 'string' && typeof x.guven === 'number') && Object.keys(d).sort().join() === 'etiket,guven,ilk3,kategori';
+    if (d.guven < AtikApp.durum().esik && d.kategori !== 'belirsiz') ok = false;
+    if (!ok) S.gecersizOlay.push(['tahmin', d]);
+    if (tahminSayisi <= 3 || tahminSayisi % 40 === 0) S.olaylar.push({ n: tahminSayisi, t: ms(), kategori: d.kategori, etiket: d.etiket, guven: +d.guven.toFixed(3) });
+    if (tahminSayisi === 10) bellek.tahmin10 = tf.memory().numTensors;
+    if (tahminSayisi === 20) bellek.tahmin20 = tf.memory().numTensors;
+    if (tahminSayisi === HEDEF_DONGU) bellek['tahmin' + HEDEF_DONGU] = tf.memory().numTensors;
+  });
+  window.addEventListener('atik:sayac', e => {
+    const d = e.detail; sayacOlaySayisi++; sonSayac = d;
+    if (Object.keys(d).sort().join() !== 'diger,kagit,plastik,toplam' || d.toplam !== d.plastik + d.kagit + d.diger) S.gecersizOlay.push(['sayac', d]);
+  });
+
+  function bekleKosul(f, zamanAsimi) {
+    return new Promise(r => { const b = performance.now(); (function d() { if (f()) return r(true); if (performance.now() - b > zamanAsimi) return r(false); setTimeout(d, 50); })(); });
+  }
+
+  async function calistir() {
+    try {
+      const K = S.kontroller;
+      K.windowAtikApp = typeof window.AtikApp === 'object';
+      K.yontemler = ['baslat', 'durdur', 'sayaciSifirla', 'ayarla', 'durum'].every(m => typeof AtikApp[m] === 'function');
+      K.baslangicDurum = JSON.stringify(AtikApp.durum());
+      if (alpha) AtikApp._test.modelAyari.alpha = alpha;
+
+      // Aynı anda iki baslat: ikincisi yok sayılmalı
+      const tB = performance.now();
+      const p1 = AtikApp.baslat(); const p2 = AtikApp.baslat();
+      K.baslatPromise = (p1 instanceof Promise) && (p2 instanceof Promise);
+      const modelBitis = bekleKosul(() => S.durumlar.some(x => x.durum === 'kamera-aciliyor' || x.durum === 'hata'), 120000);
+      await modelBitis;
+      const tModel = S.durumlar.find(x => x.durum === 'kamera-aciliyor');
+      const tYuk = S.durumlar.find(x => x.durum === 'model-yukleniyor');
+      if (tModel && tYuk) S.modelYuklemeMs = tModel.t - tYuk.t;
+      await Promise.all([p1, p2]);
+      S.baslatSonrasiDurum = AtikApp.durum().durum;
+      K.loadSayisiIlk = loadSayisi;
+      S.backend = tf.getBackend();
+      S.tfSurum = tf.version_core;
+
+      if (AtikApp.durum().durum === 'calisiyor') {
+        const v = document.getElementById('kamera');
+        K.videoBoyut = v.videoWidth + 'x' + v.videoHeight;
+        K.srcObjectVar = !!v.srcObject;
+        AtikApp.ayarla({ aralikMs: 50 });
+        if (esikSorgu) AtikApp.ayarla({ esik: esikSorgu });
+        K.aralikAyar = AtikApp.durum().aralikMs;
+        // tahmin döngüsü + bellek
+        const baslangicTensor = tf.memory().numTensors;
+        const bit = await bekleKosul(() => tahminSayisi >= HEDEF_DONGU, 150000);
+        K.hedefDonguTamam = bit; K.tahminSayisi = tahminSayisi;
+        bellek.baslangic = baslangicTensor; bellek.sonraki = tf.memory().numTensors;
+        S.bellek = bellek;
+        K.bellekSabit = bellek.tahmin10 === bellek['tahmin' + HEDEF_DONGU] && bellek.tahmin20 === bellek.tahmin10;
+
+        // aynı anda iki classify çakışmaz: ardışık olaylar arası süre > 0 (basit kontrol)
+        K.enFazlaEszamanliClassify = enFazlaEszamanli;
+        S.kategoriSayim = Object.assign({}, kategoriSayim);
+        // gizli sekme: document.hidden taklit edilir
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        await bekle(300); // uçuştaki tahmin bitsin
+        const g1 = tahminSayisi; await bekle(1500);
+        K.gizliykenTahminSayisi = tahminSayisi - g1;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        document.dispatchEvent(new Event('visibilitychange'));
+        const g2 = tahminSayisi; await bekleKosul(() => tahminSayisi >= g2 + 5, 15000);
+        K.gorunurOlunceDevam = tahminSayisi >= g2 + 5;
+        // eşik testi: yüksek eşikle her tahmin belirsiz olmalı
+        AtikApp.ayarla({ esik: 0.95 });
+        const sayiOnce = tahminSayisi;
+        await bekleKosul(() => tahminSayisi >= sayiOnce + 3, 20000);
+        K.yuksekEsikDurum = AtikApp.durum().esik;
+
+        // sıfırla
+        const so = sayacOlaySayisi;
+        AtikApp.sayaciSifirla();
+        K.sifirlaOlayi = sayacOlaySayisi === so + 1 && sonSayac && sonSayac.toplam === 0;
+
+        // durdur
+        AtikApp.durdur();
+        K.durdurDurum = AtikApp.durum().durum;
+        K.izDurumlari = izler.map(t => t.readyState);
+        K.videoSrcNull = document.getElementById('kamera').srcObject === null;
+        const t1 = tahminSayisi; await bekle(1000);
+        K.durdurSonrasiTahminYok = tahminSayisi === t1;
+        S.tensorDurdurSonrasi = tf.memory().numTensors;
+
+        // yeniden baslat: model tekrar yüklenmemeli
+        AtikApp.ayarla({ esik: 0.5 });
+        const t2 = performance.now();
+        await AtikApp.baslat();
+        K.yenidenBaslatMs = Math.round(performance.now() - t2);
+        K.yenidenBaslatDurum = AtikApp.durum().durum;
+        K.loadSayisiSon = loadSayisi;
+        const t3 = tahminSayisi; await bekleKosul(() => tahminSayisi >= t3 + 5, 20000);
+        K.yenidenTahminAkti = tahminSayisi >= t3 + 5;
+
+        // başlat çağrılırken tekrar baslat güvenle yok sayılır
+        const dd = await AtikApp.baslat(); K.calisirkenBaslat = dd.durum;
+        // durdur -> durdur zararsız
+        AtikApp.durdur(); AtikApp.durdur();
+        S.tensorSon = tf.memory().numTensors;
+        K.sonIzler = izler.map(t => t.readyState).join();
+      }
+      S.sayacSon = AtikApp.durum().sayac;
+      S.sayacOlaySayisi = sayacOlaySayisi;
+    } catch (e) {
+      S.hatalar.push('test istisnasi: ' + (e && e.stack || e));
+    }
+    try { S.kaynaklar = performance.getEntriesByType('resource').map(function (r) { return r.name.slice(0, 110) + ' | ' + Math.round(r.duration) + 'ms | ' + r.transferSize + 'B'; }); } catch (e) { /* yok say */ }
+    S.toplamMs = ms();
+    S.bitti = true;
+    document.title = 'BITTI ' + (S.hatalar.length ? 'HATA' : 'TAMAM');
+    yaz();
+
+  }
+  window.addEventListener('load', () => setTimeout(calistir, 100));
+})();
+</script>
+</body>
+</html>

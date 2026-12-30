@@ -1,0 +1,62 @@
+# Future Spark - Netlify ayarları
+# Yayın klasörü: yayin/ (python test\offline-build.py --yayin ile üretilir; site/ DEĞİL, çünkü site/_dev test dosyalarını içerir
+# ve dış CDN'lere bağlıdır). Function'lar: netlify/functions/ (yayın klasörünün DIŞINDA, kökte). Ortak kod: netlify/lib/ ve site/ad-kurallari.js
+# (included_files yolları proje köküne göredir, yayın klasörüne değil; function ad-kurallari.js'i kökteki site/ klasöründen alır).
+
+[build]
+  publish = "yayin"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # Function ortak koduyla birlikte paketlenir (esbuild zaten bağımlılıkları kendiliğinden toplar;
+  # bu satır, paketleyici bir dosyayı gözden kaçırırsa diye emniyet içindir).
+  included_files = ["netlify/lib/**", "site/ad-kurallari.js"]
+
+# /api/esyalar, /api/bekleyen ... -> esyalar function'ı
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/esyalar/:splat"
+  status = 200
+  force = true
+
+# Tüm sayfalar
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Kamera yalnızca kendi sayfamızda; mikrofon, konum ve ödeme kapalı
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
+
+# API yanıtları asla önbelleğe alınmaz
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+# Eğitmen sayfası: arama motorlarına kapalı, önbelleksiz, sıkı içerik politikası (PIN bellekte tutulur)
+[[headers]]
+  for = "/ogretmen.html"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+    Content-Security-Policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+# Büyük ve değişmeyen dosyalar: tarayıcı 1 hafta saklar, böylece sayfa yenilenince/ertesi gün açılınca
+# ~15 MB yeniden inmez (Netlify kredisi korunur). Bu dosyalar değişirse dosya adını değiştirin.
+[[headers]]
+  for = "/model/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

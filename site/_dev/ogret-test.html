@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>ogret testi (calisiyor...)</title>
+<!-- Future Spark - eşya öğretme tarayıcı entegrasyon testi (Ajan A).
+     Sürücü: node site/_dev/ogret-test-surucu.js  (Chrome sahte kamera, CDP 9232, sunucu 8002).
+     Elle: ?asama=1 (öğret ve sına), ?asama=2 (sayfa yenilendikten sonra geri geldi mi).
+     Sentetik görüntüler: canvas.captureStream() ile #kamera videosuna bağlanır (getUserMedia taklidi);
+     son bölümde gerçek (sahte cihaz) kamera akışı da denenir. GERÇEK kamera/nesne YOK.
+     Bu test yalnızca MEKANİĞİ sınar; eşik değerleri gerçek nesneler için ayarlanmış değildir. -->
+<style>body{font:12px monospace} video{width:160px;background:#000} canvas{width:160px}</style>
+</head>
+<body>
+<video id="kamera" playsinline muted autoplay></video>
+<canvas id="sahne" width="320" height="240"></canvas>
+<pre id="sonuc">bekleniyor...</pre>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+<script src="../labels.js"></script>
+<script src="../ogret.js"></script>
+<script src="../app.js"></script>
+<script>
+(function () {
+  'use strict';
+  const q = new URLSearchParams(location.search);
+  const ASAMA = Number(q.get('asama') || 1);
+  const S = { asama: ASAMA, kontroller: [], olcum: {}, hatalar: [], uyarilar: [], notlar: [] };
+  window.__S = S;
+  const t0 = performance.now();
+  const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
+  function yaz() { try { document.getElementById('sonuc').textContent = JSON.stringify(S, null, 1); } catch (e) { /* yok say */ } }
+  function kontrol(ad, kosul, ayrinti) {
+    S.kontroller.push({ ad: ad, tamam: !!kosul, ayrinti: ayrinti === undefined ? null : ayrinti });
+    yaz();
+    return !!kosul;
+  }
+  window.addEventListener('error', (e) => S.hatalar.push('error: ' + e.message));
+  window.addEventListener('unhandledrejection', (e) => S.hatalar.push('reject: ' + (e.reason && e.reason.message || e.reason)));
+  const cw = console.warn; console.warn = function () { S.uyarilar.push([].map.call(arguments, String).join(' ').slice(0, 300)); cw.apply(console, arguments); };
+  const ce = console.error; console.error = function () { S.hatalar.push('console.error: ' + [].map.call(arguments, String).join(' ').slice(0, 300)); ce.apply(console, arguments); };
+
+  /* ---------- sentetik görüntü kaynağı ---------- */
+  const tuval = document.getElementById('sahne');
+  const g = tuval.getContext('2d');
+  const sahne = { desen: 'A', kare: 0 };
+  function jit(n) { return (Math.sin(sahne.kare * 0.7 + n) + Math.cos(sahne.kare * 1.3 + n * 2)) * 6; } // küçük, sürekli oynama
+  function ciz() {
+    sahne.kare++;
+    const w = tuval.width, h = tuval.height;
+    const d = sahne.desen;
+    if (d === 'A') { // kırmızı-beyaz çapraz çizgiler + siyah daire
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#d01818';
+      for (let i = -h; i < w + h; i += 40) { g.beginPath(); g.moveTo(i + jit(1), 0); g.lineTo(i + 20 + jit(1), 0); g.lineTo(i + 20 + h + jit(1), h); g.lineTo(i + h + jit(1), h); g.fill(); }
+      g.fillStyle = '#000'; g.beginPath(); g.arc(160 + jit(2), 120 + jit(3), 50 + jit(4) * 0.3, 0, 7); g.fill();
+    } else if (d === 'B') { // sarı zemin, mavi daireler
+      g.fillStyle = '#f2d21b'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#1636c9';
+      for (let y = 30; y < h; y += 70) for (let x = 30; x < w; x += 70) { g.beginPath(); g.arc(x + jit(x), y + jit(y), 24, 0, 7); g.fill(); }
+    } else if (d === 'C') { // boş, açık gri arka plan (hafif parlaklık oynaması)
+      const t = 205 + Math.round(jit(5));
+      g.fillStyle = 'rgb(' + t + ',' + t + ',' + (t + 4) + ')'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = 'rgba(120,120,120,0.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 190 + jit(6)); g.lineTo(w, 170 + jit(7)); g.stroke();
+    } else { // 'D': yeşil dama + turuncu üçgen (hiç öğretilmeyen)
+      for (let y = 0; y < h; y += 40) for (let x = 0; x < w; x += 40) { g.fillStyle = ((x + y) / 40) % 2 ? '#0c7a2d' : '#bfe8c6'; g.fillRect(x, y, 40, 40); }
+      g.fillStyle = '#ff7a00'; g.beginPath(); g.moveTo(160 + jit(8), 40); g.lineTo(240 + jit(9), 200); g.lineTo(80 + jit(10), 200); g.fill();
+    }
+  }
+  setInterval(ciz, 66); ciz();
+  const canvasAkis = tuval.captureStream(15);
+
+  // getUserMedia'yı canvas akışına yönlendir (kaynak=canvas) ya da gerçek sahte cihazda bırak.
+  const gercekGum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  const izler = [];
+  function gumCanvas() {
+    navigator.mediaDevices.getUserMedia = function () {
+      const klon = canvasAkis.clone();
+      klon.getTracks().forEach((t) => izler.push(t));
+      return Promise.resolve(klon);
+    };
+  }
+  function gumGercek() { navigator.mediaDevices.getUserMedia = gercekGum; }
+
+  /* ---------- olay izleme ---------- */
+  const tahminler = []; // son tahminler
+  let tahminSayisi = 0;
+  let sonTahmin = null;
+  const ogretOlaylari = [];
+  const sayacOlaylari = [];
+  const bellekNoktalari = {};
+  window.addEventListener('atik:tahmin', (e) => {
+    tahminSayisi++; sonTahmin = e.detail;
+    tahminler.push({ n: tahminSayisi, d: e.detail }); if (tahminler.length > 50) { tahminler.shift(); }
+  });
+  window.addEventListener('atik:ogret', (e) => ogretOlaylari.push(e.detail));
+  window.addEventListener('atik:sayac', (e) => sayacOlaylari.push(e.detail));
+  const esyalarOlaylari = [];
+  window.addEventListener('atik:esyalar', (e) => esyalarOlaylari.push(e.detail));
+
+  function bekleKosul(f, ms, aralik) {
+    return new Promise((r) => {
+      const b = performance.now();
+      (function d() { let ok = false; try { ok = f(); } catch (e) { /* yok say */ } if (ok) { return r(true); } if (performance.now() - b > ms) { return r(false); } setTimeout(d, aralik || 40); })();
+    });
+  }
+  // Desen değişiminden sonra yeni kare gelsin diye: değişimden SONRAKİ n tahmini bekle.
+  async function desenKoy(d, n) {
+    sahne.desen = d;
+    const hedef = tahminSayisi + (n || 4) + 3; // + kamera akışı gecikmesi payı
+    await bekleKosul(() => tahminSayisi >= hedef, 60000);
+  }
+  // Çağrıdan SONRA gelen k tahminin hepsi aynı mı (etiket/kaynak)? Eski olaylar sayılmaz.
+  // Döndürür: son tahmin ya da null.
+  async function kararliTahmin(k, ms) {
+    const basN = tahminSayisi;
+    let sonuc = null;
+    await bekleKosul(() => {
+      const son = tahminler.slice(-k);
+      if (son.length < k || son[0].n <= basN) { return false; }
+      const ilk = son[0].d;
+      if (son.every((t) => t.d.kaynak === ilk.kaynak && t.d.etiket === ilk.etiket)) { sonuc = son[k - 1].d; return true; }
+      return false;
+    }, ms || 30000);
+    return sonuc;
+  }
+  function tensor() { return tf.memory().numTensors; }
+  const video = () => document.getElementById('kamera');
+  async function gomme() { // şimdiki karenin embedding'i
+    const m = AtikApp._test.modelNesnesi();
+    const t = m.infer(video(), true);
+    const d = await t.data(); t.dispose();
+    return d;
+  }
+  async function puanRapor() {
+    const e = await gomme();
+    return AtikOgret.puanlar(e).map((p) => ({ ad: p.ad, benzerlik: +p.benzerlik.toFixed(4) }));
+  }
+  const kisalt = (r) => (r && r.ok === false) ? r.hata : (r && r.ok ? 'ok' : r);
+
+  /* ---------- AŞAMA 1 ---------- */
+  async function asama1() {
+    const K = kontrol;
+    K('modül ve yöntemler var', typeof AtikOgret === 'object' && ['liste', 'sil', 'tumunuSil', 'disaAktar', 'iceAktar', 'ornekCek', 'arkaPlanCek'].every((m) => typeof AtikApp.ogret[m] === 'function'));
+    const temiz = await AtikApp.ogret.tumunuSil();
+    K('başlangıçta depo temizlenir', temiz.ok === true);
+    K('durum(): ogretilenEsik ve esyaSayisi', AtikApp.durum().ogretilenEsik === 0.8 && AtikApp.durum().esyaSayisi === 0, AtikApp.durum());
+
+    // ayarla({ogretilenEsik})
+    AtikApp.ayarla({ ogretilenEsik: 0.9 });
+    const e1 = AtikApp.durum().ogretilenEsik;
+    AtikApp.ayarla({ ogretilenEsik: 0.4 }); AtikApp.ayarla({ ogretilenEsik: 1 }); AtikApp.ayarla({ ogretilenEsik: 'x' }); AtikApp.ayarla({ ogretilenEsik: NaN });
+    const e2 = AtikApp.durum().ogretilenEsik;
+    AtikApp.ayarla({ ogretilenEsik: '0.5' }); const e3 = AtikApp.durum().ogretilenEsik;
+    AtikApp.ayarla({ ogretilenEsik: 0.99 }); const e4 = AtikApp.durum().ogretilenEsik;
+    AtikApp.ayarla({ ogretilenEsik: 0.8 });
+    K('ayarla({ogretilenEsik}) sınırları', e1 === 0.9 && e2 === 0.9 && e3 === 0.5 && e4 === 0.99 && AtikApp.durum().ogretilenEsik === 0.8, [e1, e2, e3, e4]);
+
+    // Kamera kapalıyken çekim reddedilir
+    ogretOlaylari.length = 0;
+    const r0 = await AtikApp.ogret.ornekCek('Desen A', 'plastik');
+    const r0b = await AtikApp.ogret.arkaPlanCek();
+    const r0c = await AtikApp.ogret.ornekCek();
+    K('kamera kapalı: ornekCek reddedilir (kamera-kapali)', r0.ok === false && r0.hata === 'kamera-kapali' && r0.mesaj === 'Önce kamerayı başlat.', r0);
+    K('kamera kapalı: arkaPlanCek ve argümansız çağrı da reddedilir', r0b.hata === 'kamera-kapali' && r0c.hata === 'kamera-kapali');
+    K('kamera kapalı: atik:ogret hata olayı gelir', ogretOlaylari.length === 3 && ogretOlaylari.every((o) => o.asama === 'hata' && o.hata === 'kamera-kapali' && typeof o.mesaj === 'string'), ogretOlaylari[0]);
+    K('kamera kapalı: hiçbir şey kaydedilmedi', (await AtikApp.ogret.liste()).length === 0);
+
+    // Başlat (sentetik görüntü akışı, gerçek AtikApp.baslat yolu)
+    gumCanvas();
+    sahne.desen = 'C';
+    const tB = performance.now();
+    await AtikApp.baslat();
+    S.olcum.baslatMs = Math.round(performance.now() - tB);
+    S.backend = tf.getBackend();
+    K('AtikApp.baslat -> calisiyor', AtikApp.durum().durum === 'calisiyor', AtikApp.durum().durum);
+    AtikApp.ayarla({ aralikMs: 100 });
+    await bekleKosul(() => tahminSayisi >= 5, 60000);
+    K('öğretilen eşya yokken tahmin olayları kaynak:model, urun:null', sonTahmin && sonTahmin.kaynak === 'model' && sonTahmin.urun === null && sonTahmin.karisik === false, sonTahmin);
+    K('eşya yokken tek geçişli yol denenmedi (classify yolu)', AtikApp._test.analizOlcum().hizliYol === null);
+
+    // Geçersiz girdiler (kamera açık)
+    ogretOlaylari.length = 0;
+    const g1 = await AtikApp.ogret.ornekCek('', 'plastik');
+    const g2 = await AtikApp.ogret.ornekCek('X', 'metal');
+    const g3 = await AtikApp.ogret.ornekCek('<b>' + 'x'.repeat(40), 'cam');
+    const g4 = await AtikApp.ogret.ornekCek(5, null);
+    K('geçersiz ad/kategori reddedilir', g1.hata === 'ad-gecersiz' && g2.hata === 'kategori-gecersiz' && g3.hata === 'ad-gecersiz' && g4.ok === false, [g1.hata, g2.hata, g3.hata, g4.hata]);
+    K('geçersiz girdide atik:ogret hata olayı', ogretOlaylari.filter((o) => o.asama === 'hata').length === 4 && ogretOlaylari.every((o) => o.hata === null || typeof o.hata === 'string'));
+    K('geçersiz girdilerden sonra döngü sürüyor ve tensör sayısı sabit', AtikApp.durum().durum === 'calisiyor');
+    const ts0 = tahminSayisi; await bekleKosul(() => tahminSayisi >= ts0 + 2, 30000);
+
+    // Eşya yokken boş sahne için taban ölçümü (öğretilmeden önce)
+    const bosOnce = sonTahmin;
+    S.olcum.bosSahneEskiTahmin = { etiket: bosOnce.etiket, kategori: bosOnce.kategori, kaynak: bosOnce.kaynak };
+
+    /* ---- Desen A öğret ---- */
+    await desenKoy('A', 4);
+    ogretOlaylari.length = 0;
+    const tCek = performance.now();
+    const sayacOnce = AtikApp.durum().sayac.toplam;
+    const rA = await AtikApp.ogret.ornekCek('Desen A', 'plastik');
+    S.olcum.cekimSuresiMs20 = Math.round(performance.now() - tCek);
+    K('ornekCek: 20 örnek eklendi', rA.ok === true && rA.urun.ornek === 20 && rA.urun.ad === 'Desen A' && rA.urun.kategori === 'plastik' && rA.eklenen === 20, rA);
+    const cek = ogretOlaylari.filter((o) => o.asama === 'cekiliyor'), bitti = ogretOlaylari.filter((o) => o.asama === 'bitti');
+    K('atik:ogret olay sırası: cekiliyor 0..20 sonra bitti', cek.length === 21 && cek[0].yapilan === 0 && cek[20].yapilan === 20 && cek.every((o, i) => o.yapilan === i && o.hedef === 20) && bitti.length === 1 && bitti[0].urun.ornek === 20 && bitti[0].yapilan === 20, { cek: cek.length, bitti: bitti.length });
+    K('çekim sırasında sayaç artmadı', AtikApp.durum().sayac.toplam === sayacOnce, [sayacOnce, AtikApp.durum().sayac.toplam]);
+    K('esyalar olayı ve liste', (await AtikApp.ogret.liste()).length === 1 && esyalarOlaylari.length >= 1 && AtikApp.durum().esyaSayisi === 1);
+    const l = await AtikApp.ogret.liste();
+    K('liste: dizi ve {ok,esyalar} biçimi birlikte, JSON temiz', Array.isArray(l) && l.ok === true && l.esyalar.length === 1 && JSON.stringify(l).indexOf('ok') === -1 && !('vektorler' in l[0]), JSON.stringify(l));
+
+    // A gösterilince tanınır
+    await desenKoy('A', 3);
+    const tA = await kararliTahmin(4, 60000);
+    K('aynı görüntü gösterilince öğretilen eşya tanınır', tA && tA.kaynak === 'ogretilen' && tA.etiket === 'Desen A' && tA.kategori === 'plastik' && tA.karisik === false && tA.urun && tA.urun.ad === 'Desen A' && tA.ilk3.length === 3 && tA.guven === tA.urun.benzerlik, tA);
+    S.olcum.benzerlikAyni = tA && tA.urun ? +tA.urun.benzerlik.toFixed(4) : null;
+    S.olcum.puanlarA = await puanRapor();
+    K('sayaç öğretilen kategoriyle çalışır (4 art arda -> +1 plastik)', await bekleKosul(() => AtikApp.durum().sayac.plastik >= 1, 30000), AtikApp.durum().sayac);
+
+    // Farklı görüntü eşleşmez (henüz B öğretilmedi)
+    await desenKoy('B', 4);
+    const tBos = await kararliTahmin(3, 60000);
+    S.olcum.puanlarBOgretmedenOnce = await puanRapor();
+    K('farklı görüntü (B) öğretilmeden A olarak tanınmaz', tBos && !(tBos.kaynak === 'ogretilen' && tBos.etiket === 'Desen A'), tBos && { kaynak: tBos.kaynak, etiket: tBos.etiket });
+    await desenKoy('D', 4);
+    const tD = await kararliTahmin(3, 60000);
+    S.olcum.puanlarD = await puanRapor();
+    K('hiç öğretilmemiş görüntü (D) eşleşmez', tD && tD.kaynak === 'model', tD && { kaynak: tD.kaynak, etiket: tD.etiket });
+
+    /* ---- Desen B öğret, ayırt et ---- */
+    await desenKoy('B', 3);
+    const rB = await AtikApp.ogret.ornekCek('Desen B', 'cam', 10);
+    K('ikinci eşya (10 örnek, cam)', rB.ok === true && rB.urun.ornek === 10 && rB.urun.kategori === 'cam', rB);
+    const tB1 = await kararliTahmin(4, 60000);
+    K('B gösterilince Desen B tanınır', tB1 && tB1.kaynak === 'ogretilen' && tB1.etiket === 'Desen B' && tB1.kategori === 'cam', tB1 && { k: tB1.kaynak, e: tB1.etiket, g: tB1.guven });
+    S.olcum.benzerlikB = tB1 && tB1.urun ? +tB1.urun.benzerlik.toFixed(4) : null;
+    S.olcum.puanlarB = await puanRapor();
+    await desenKoy('A', 4);
+    const tA2 = await kararliTahmin(4, 60000);
+    K('A tekrar gösterilince yine Desen A (eşyalar karışmıyor)', tA2 && tA2.kaynak === 'ogretilen' && tA2.etiket === 'Desen A', tA2 && { k: tA2.kaynak, e: tA2.etiket });
+    await desenKoy('D', 4);
+    const tD2 = await kararliTahmin(3, 60000);
+    S.olcum.puanlarD2 = await puanRapor();
+    K('D hâlâ eşleşmez (iki eşya varken)', tD2 && tD2.kaynak === 'model', tD2 && { k: tD2.kaynak, e: tD2.etiket });
+
+    /* ---- Arka plan ---- */
+    await desenKoy('C', 4);
+    const tCbos = await kararliTahmin(3, 60000);
+    S.olcum.puanlarCArkaplanOnce = await puanRapor();
+    S.olcum.bosGoruntuArkaplanOgretmedenOnce = tCbos && { kaynak: tCbos.kaynak, etiket: tCbos.etiket };
+    ogretOlaylari.length = 0;
+    const rC = await AtikApp.ogret.arkaPlanCek(8);
+    K('arkaPlanCek: Arka plan eklendi (8 örnek)', rC.ok === true && rC.urun.ad === 'Arka plan' && rC.urun.kategori === 'arkaplan' && rC.urun.ornek === 8, rC);
+    K('esyaSayisi arka planı saymaz', AtikApp.durum().esyaSayisi === 2 && (await AtikApp.ogret.liste()).length === 3, AtikApp.durum().esyaSayisi);
+    const tC = await kararliTahmin(4, 60000);
+    S.olcum.puanlarCArkaplanSonra = await puanRapor();
+    K('arka plan örneğinden sonra boş görüntüde eşya çıkmaz', tC && tC.kaynak === 'model' && tC.urun === null, tC && { k: tC.kaynak, e: tC.etiket });
+    await desenKoy('A', 4);
+    const tA3 = await kararliTahmin(4, 60000);
+    K('arka plan varken A hâlâ tanınır', tA3 && tA3.kaynak === 'ogretilen' && tA3.etiket === 'Desen A', tA3 && { k: tA3.kaynak, e: tA3.etiket });
+
+    /* ---- Çift çekim, çakışma, sınır ---- */
+    ogretOlaylari.length = 0;
+    const p1 = AtikApp.ogret.ornekCek('Desen A', 'plastik', 4);
+    const p2 = AtikApp.ogret.ornekCek('Desen A', 'plastik', 4);
+    const [c1, c2] = await Promise.all([p1, p2]);
+    K('çift çekim: ikincisi mesgul, birincisi tamamlanır', c1.ok === true && c2.ok === false && c2.hata === 'mesgul', [kisalt(c1), kisalt(c2)]);
+    K('mesgul de atik:ogret hata olayı yayar', ogretOlaylari.some((o) => o.asama === 'hata' && o.hata === 'mesgul'));
+    const cc = await AtikApp.ogret.ornekCek('desen a', 'cam');
+    K('aynı ad farklı kategori reddedilir', cc.ok === false && cc.hata === 'ad-kategori-celisiyor' && /Bu adla başka bir kutuda eşya var/.test(cc.mesaj), cc);
+    await desenKoy('B', 4); // B örnekleri B görüntüsüyle çekilsin (eski hata: A gösterilirken çekilmişti)
+    const rB60 = await AtikApp.ogret.ornekCek('Desen B', 'cam', 60); // 10 vardı: 50 kalan -> 50'ye kırpılır
+    K('adet kalan kapasiteye kırpılır (60 isteyince 60 olur)', rB60.ok === true && rB60.urun.ornek === 60 && rB60.eklenen === 50, rB60 && rB60.urun);
+    const rDolu = await AtikApp.ogret.ornekCek('Desen B', 'cam', 3);
+    K('60 örnek dolunca sinir-doldu', rDolu.ok === false && rDolu.hata === 'sinir-doldu' && typeof rDolu.mesaj === 'string', rDolu);
+    K('adet geçersizse varsayılan 20', AtikApp._test.adetDogrula(0) === 20 && AtikApp._test.adetDogrula(-1) === 20 && AtikApp._test.adetDogrula(1.5) === 20 && AtikApp._test.adetDogrula('x') === 20 && AtikApp._test.adetDogrula(61) === 20 && AtikApp._test.adetDogrula(5) === 5 && AtikApp._test.adetDogrula('7') === 7);
+
+    /* ---- Çekim sırasında sayaç ve tahmin olayları ---- */
+    // Kontrol deneyi: D'den A'ya geçince (çekim YOK) plastik sayacı artar mı? (sayma zinciri çalışıyor mu)
+    await desenKoy('D', 4);
+    const pk0 = AtikApp.durum().sayac.plastik;
+    sahne.desen = 'A';
+    const kontrolArtti = await bekleKosul(() => AtikApp.durum().sayac.plastik === pk0 + 1, 30000);
+    K('kontrol: çekim yokken D->A geçişinde plastik sayacı artar', kontrolArtti, [pk0, AtikApp.durum().sayac.plastik]);
+    // Asıl deney: aynı geçiş, ama çekim sürerken. Sayaç artmamalı, tahmin olayları sürmeli.
+    await desenKoy('D', 4);
+    const sayacHedef = AtikApp.durum().sayac.toplam;
+    const tahminOnce = tahminSayisi;
+    sayacOlaylari.length = 0;
+    const eslesenCekimde = [];
+    const dinle = (e) => { if (e.detail.kaynak === 'ogretilen' && e.detail.etiket === 'Desen A') { eslesenCekimde.push(e.detail.etiket); } };
+    window.addEventListener('atik:tahmin', dinle);
+    const pSayac = AtikApp.ogret.ornekCek('Sayaç denemesi', 'diger', 12);
+    await bekle(200); sahne.desen = 'A'; // çekim başladıktan sonra A görünür: tanıma ve sayma koşulu oluşur
+    const rSayac = await pSayac;
+    window.removeEventListener('atik:tahmin', dinle);
+    const cekimdeTahmin = tahminSayisi - tahminOnce;
+    K('çekim sırasında tahmin olayları gelmeye devam eder', cekimdeTahmin >= 5, cekimdeTahmin);
+    // Çekim sırasında pencere taraması atlandığı için (yalnızca tam kare) yeni çekilen eşya ile A yakın puan alabilir;
+    // tanınma artık şart değil, yalnızca ölçülür. Şart olan: çekim biter ve sayaç artmaz.
+    S.olcum.cekimdeTaninanA = eslesenCekimde.length;
+    K('çekim sırasında sayaç artmaz', rSayac.ok === true && AtikApp.durum().sayac.toplam === sayacHedef && sayacOlaylari.length === 0, { eslesenCekimde: eslesenCekimde.length, sayac: AtikApp.durum().sayac.toplam, hedef: sayacHedef, sayacOlayi: sayacOlaylari.length, rSayac: kisalt(rSayac) });
+    // Geçici eşyayı sil (içinde karışık kareler var), sonra çekimden sonra sayımın yeniden işlediğini doğrula
+    await AtikApp.ogret.sil((await AtikApp.ogret.liste()).find((e) => e.ad === 'Sayaç denemesi').id);
+    const toplamOnce = AtikApp.durum().sayac.toplam;
+    K('çekimden sonra sayım yeniden işler', await bekleKosul(() => AtikApp.durum().sayac.toplam === toplamOnce + 1, 30000), [toplamOnce, AtikApp.durum().sayac.toplam]);
+
+    /* ---- Kamera çekim sırasında kapanırsa ---- */
+    await desenKoy('B', 2);
+    const bOnce = (await AtikApp.ogret.liste()).length;
+    const uzun = AtikApp.ogret.ornekCek('Yarım kalan', 'diger', 30);
+    await bekle(700);
+    AtikApp.durdur();
+    const ru = await uzun;
+    K('çekim sırasında kamera durdurulursa iptal (kamera-kapali), hiçbir şey kaydedilmez', ru.ok === false && ru.hata === 'kamera-kapali' && (await AtikApp.ogret.liste()).length === bOnce, kisalt(ru));
+    const rk = await AtikApp.ogret.ornekCek('Desen A', 'plastik', 3);
+    K('durdurduktan sonra çekim reddedilir', rk.ok === false && rk.hata === 'kamera-kapali');
+    K('çekim bayrağı serbest kaldı (cekimde=false)', AtikApp._test.analizOlcum().cekimde === false);
+    await AtikApp.baslat();
+    K('yeniden baslat -> calisiyor', AtikApp.durum().durum === 'calisiyor');
+    AtikApp.ayarla({ aralikMs: 100 });
+
+    /* ---- Hızlı yol ve süre ölçümleri ---- */
+    await desenKoy('A', 3);
+    const olc = AtikApp._test.analizOlcum();
+    K('tek geçişli yol doğrulandı (hizliYol=true)', olc.hizliYol === true, olc);
+    // Aynı sabit kare üzerinde tek geçiş == iki geçiş == classify
+    const sabit = tf.browser.fromPixels(tuval);
+    const m = AtikApp._test.modelNesnesi();
+    const sinif = await m.classify(sabit, 3);
+    const iki = await AtikApp._test.ikiGecis(sabit);
+    const tek = await AtikApp._test.tekGecis(sabit);
+    sabit.dispose();
+    let embFark = 0, embNorm = 0;
+    for (let i = 0; i < tek.emb.length; i++) { embFark = Math.max(embFark, Math.abs(tek.emb[i] - iki.emb[i])); embNorm = Math.max(embNorm, Math.abs(iki.emb[i])); }
+    const olasilikFark = Math.max.apply(null, sinif.map((s, i) => Math.abs(s.probability - tek.siniflar[i].probability)));
+    K('tek geçiş sınıflandırması classify ile aynı (ad ve olasılık)', sinif.every((s, i) => s.className === tek.siniflar[i].className) && olasilikFark < 1e-4, { olasilikFark: olasilikFark, classify: sinif.map((s) => s.className), tek: tek.siniflar.map((s) => s.className) });
+    K('tek geçiş embedding\'i infer(true) ile aynı', embFark < 1e-3, { enBuyukMutlakFark: embFark, enBuyukDeger: embNorm, dim: tek.emb.length });
+    S.olcum.embeddingBoyutu = tek.emb.length;
+    async function sureOlc(f, n) { const t = performance.now(); for (let i = 0; i < n; i++) { await f(); } return +((performance.now() - t) / n).toFixed(1); }
+    const v = video();
+    await AtikApp._test.kareAnaliz(v, false); await AtikApp._test.tekGecis(v); await AtikApp._test.ikiGecis(v); // ısınma
+    AtikApp.durdur(); // döngü ölçümü bozmasın
+    await bekle(300);
+    gumCanvas(); await AtikApp.baslat(); AtikApp.ayarla({ aralikMs: 5000 }); // döngüyü neredeyse durdur: ölçüm temiz olsun
+    await bekle(800);
+    S.olcum.sureMs = {
+      sadeceClassify: await sureOlc(() => AtikApp._test.kareAnaliz(v, false), 15),
+      sadeceEmbedding: await sureOlc(async () => { const t = m.infer(v, true); await t.data(); t.dispose(); }, 15),
+      iki_gecis_embedding_ve_classify: await sureOlc(() => AtikApp._test.ikiGecis(v), 15),
+      tek_gecis_embedding_ve_classify: await sureOlc(() => AtikApp._test.tekGecis(v), 15),
+      tani_ms_30_esya_x_12_ornek: null
+    };
+    // tani süresi: 30 eşya x 12 örnek, 1280 boyut (rastgele vektörlerle ayrı örnekte)
+    (function () {
+      const o = AtikOgret.olustur({ depo: null, bildir: () => {} }); o.modelAyarla({ version: 2, alpha: 1 });
+      for (let e = 0; e < 30; e++) { const vs = []; for (let k = 0; k < 12; k++) { vs.push(Array.from({ length: 1280 }, () => Math.random())); } o.ornekEkleCoklu('E' + e, 'diger', vs); }
+      const qv = Array.from({ length: 1280 }, () => Math.random());
+      const t = performance.now(); for (let i = 0; i < 100; i++) { o.tani(qv); } S.olcum.sureMs.tani_ms_30_esya_x_12_ornek = +((performance.now() - t) / 100).toFixed(2);
+    })();
+    AtikApp.ayarla({ aralikMs: 100 });
+
+    /* ---- Bellek sızıntısı ---- */
+    // Döngü hızlı (50 ms) ve eşyalar var: 200+ tahmin, sonra 5 çekim; boştayken tensör sayısı sabit kalmalı.
+    AtikApp.ayarla({ aralikMs: 50 });
+    await desenKoy('A', 3);
+    const n0 = tahminSayisi;
+    await bekleKosul(() => tahminSayisi >= n0 + 5, 60000);
+    const taban = {};
+    taban.tensor = await new Promise((r) => { const f = () => { window.removeEventListener('atik:tahmin', f); r(tensor()); }; window.addEventListener('atik:tahmin', f); });
+    taban.bayt = tf.memory().numBytes;
+    const yakala = (ad) => new Promise((r) => { const f = () => { window.removeEventListener('atik:tahmin', f); bellekNoktalari[ad] = { tensor: tensor(), bayt: tf.memory().numBytes, tahmin: tahminSayisi }; r(); }; window.addEventListener('atik:tahmin', f); });
+    const tHedef = tahminSayisi + 210;
+    const tM0 = performance.now();
+    await bekleKosul(() => tahminSayisi >= tHedef, 400000, 100);
+    S.olcum.tahmin210SureMs = Math.round(performance.now() - tM0);
+    S.olcum.tahminBasinaMs = +(S.olcum.tahmin210SureMs / 210).toFixed(1);
+    await yakala('tahmin210_sonrasi');
+    for (let i = 1; i <= 5; i++) {
+      const rr = await AtikApp.ogret.ornekCek('Bellek testi', 'diger', 4);
+      await yakala('cekim' + i + '_sonrasi');
+      if (!rr.ok) { S.notlar.push('bellek çekimi ' + i + ' başarısız: ' + JSON.stringify(rr)); }
+    }
+    S.olcum.bellekTaban = taban;
+    S.olcum.bellekNoktalari = bellekNoktalari;
+    const tum = Object.keys(bellekNoktalari).map((k) => bellekNoktalari[k].tensor);
+    K('bellek: 210 tahmin ve 5 çekim sonrası tensör sayısı sabit', tum.every((x) => x === taban.tensor), { taban: taban.tensor, noktalar: tum });
+    K('bellek: bayt sayısı da sabit', Object.keys(bellekNoktalari).every((k) => bellekNoktalari[k].bayt === taban.bayt), { taban: taban.bayt, noktalar: Object.keys(bellekNoktalari).map((k) => bellekNoktalari[k].bayt) });
+    AtikApp.ayarla({ aralikMs: 100 });
+    await AtikApp.ogret.sil((await AtikApp.ogret.liste()).find((e) => e.ad === 'Bellek testi').id);
+
+    /* ---- Yedek yol: iki geçişli analiz (hizliYol=false) da çalışmalı ve sızdırmamalı ---- */
+    AtikApp._test.hizliYolAyarla(false);
+    AtikApp.ayarla({ aralikMs: 50 });
+    await desenKoy('A', 3);
+    const tYedek = await kararliTahmin(4, 60000);
+    K('yedek (iki geçişli) yolda da öğretilen eşya tanınır', tYedek && tYedek.kaynak === 'ogretilen' && tYedek.etiket === 'Desen A', tYedek && { k: tYedek.kaynak, e: tYedek.etiket });
+    const yedekT0 = tahminSayisi;
+    await bekleKosul(() => tahminSayisi >= yedekT0 + 60, 120000, 100);
+    await yakala('yedek_yol_60_tahmin');
+    K('yedek yolda tensör sayısı sabit', bellekNoktalari.yedek_yol_60_tahmin.tensor === taban.tensor, [taban.tensor, bellekNoktalari.yedek_yol_60_tahmin.tensor]);
+    AtikApp._test.hizliYolAyarla(true);
+    AtikApp.ayarla({ aralikMs: 100 });
+
+    /* ---- Dışa / içe aktar, depolama ---- */
+    const disa = await AtikApp.ogret.disaAktar();
+    const metin = JSON.stringify(disa);
+    S.olcum.disaAktarKarakter = metin.length;
+    S.olcum.disaAktarOrnekSayisi = disa.urunler.reduce((t, u) => t + u.vektorler.length, 0);
+    S.olcum.karakterOrnekBasina = Math.round(metin.length / S.olcum.disaAktarOrnekSayisi);
+    K('disaAktar: biçim ve model', disa.surum === 1 && disa.model.version === 2 && disa.model.alpha === 1 && disa.urunler.length === 3 && disa.ok === true && metin.indexOf('"ok"') === -1, { urun: disa.urunler.map((u) => u.ad + ':' + u.vektorler.length) });
+    const depoHam = localStorage.getItem('futurespark.esyalar.v1');
+    S.olcum.localStorageKarakter = depoHam ? depoHam.length : 0;
+    K('localStorage kaydı var', !!depoHam && JSON.parse(depoHam).urunler.length === 3);
+    const cikis = await AtikApp.ogret.tumunuSil();
+    K('tumunuSil sonrası liste boş, tanıma yok', cikis.ok && (await AtikApp.ogret.liste()).length === 0 && AtikApp.durum().esyaSayisi === 0 && localStorage.getItem('futurespark.esyalar.v1') === null);
+    await desenKoy('A', 4);
+    const tSilinmis = await kararliTahmin(3, 60000);
+    K('silinince A artık öğretilen olarak tanınmaz', tSilinmis && tSilinmis.kaynak === 'model');
+    const bozukImport = await AtikApp.ogret.iceAktar({ surum: 1, model: { version: 2, alpha: 1 }, urunler: [{ ad: 'x', kategori: 'cam', vektorler: [[1, 2, NaN, 4]] }] });
+    const bozukImport2 = await AtikApp.ogret.iceAktar('{bozuk');
+    const bozukImport3 = await AtikApp.ogret.iceAktar(null);
+    K('geçersiz içe aktarma reddedilir', !bozukImport.ok && !bozukImport2.ok && !bozukImport3.ok && (await AtikApp.ogret.liste()).length === 0, [bozukImport.hata, bozukImport2.hata, bozukImport3.hata]);
+    const farkliModel = JSON.parse(metin); farkliModel.model = { version: 2, alpha: 0.5 };
+    const rFm = await AtikApp.ogret.iceAktar(farkliModel);
+    K('uyumsuz modelli dosya reddedilir', !rFm.ok && rFm.hata === 'model-uyumsuz', rFm);
+    const rIc = await AtikApp.ogret.iceAktar(JSON.parse(metin));
+    K('içe aktarma: 3 kayıt geri geldi', rIc.ok && rIc.eklenen === 3 && rIc.atlanan === 0 && (await AtikApp.ogret.liste()).length === 3, rIc);
+    const rIc2 = await AtikApp.ogret.iceAktar(JSON.parse(metin)); // birleştirme: örnekler eklenir
+    K('ikinci içe aktarma birleştirir (60 sınırına kadar)', rIc2.ok === true, rIc2);
+    // temiz duruma getir: tekrar dışa aktarılan ilk dosyayla değiştir
+    await AtikApp.ogret.tumunuSil();
+    await AtikApp.ogret.iceAktar(JSON.parse(metin));
+    await desenKoy('A', 4);
+    const tIc = await kararliTahmin(4, 60000);
+    K('içe aktarılan eşya (yuvarlanmış vektörlerle) tanınıyor', tIc && tIc.kaynak === 'ogretilen' && tIc.etiket === 'Desen A', tIc && { k: tIc.kaynak, e: tIc.etiket, g: tIc.guven });
+    S.olcum.benzerlikIceAktarSonrasiA = tIc && tIc.urun ? +tIc.urun.benzerlik.toFixed(4) : null;
+    S.olcum.puanlarIceAktarSonrasiA = await puanRapor();
+    await desenKoy('C', 4);
+    const tIc2 = await kararliTahmin(3, 60000);
+    K('içe aktarılan arka plan boş görüntüde çalışıyor', tIc2 && tIc2.kaynak === 'model');
+    await desenKoy('A', 3);
+
+    // Son durum depoda kalsın: aşama 2 yenilenince geri gelmeli
+    S.beklenenListe = (await AtikApp.ogret.liste()).map((e) => ({ ad: e.ad, kategori: e.kategori, ornek: e.ornek }));
+    K('aşama 1 sonunda depoda 3 kayıt', S.beklenenListe.length === 3, S.beklenenListe);
+    S.olcum.durumSon = AtikApp.durum();
+    AtikApp.durdur();
+  }
+
+  /* ---------- AŞAMA 2: sayfa yenilendi ---------- */
+  async function asama2() {
+    const K = kontrol;
+    const l = await AtikApp.ogret.liste();
+    S.yenilenmisListe = l.map((e) => ({ ad: e.ad, kategori: e.kategori, ornek: e.ornek }));
+    const ad = (x) => x.ad;
+    K('sayfa yenilenince eşyalar geri geldi (localStorage)', l.length === 3 && l.some((e) => e.ad === 'Desen A' && e.kategori === 'plastik') && l.some((e) => e.ad === 'Desen B' && e.kategori === 'cam' && e.ornek === 60) && l.some((e) => e.ad === 'Arka plan' && e.kategori === 'arkaplan'), S.yenilenmisListe);
+    K('durum(): esyaSayisi yenilemeden sonra 2', AtikApp.durum().esyaSayisi === 2, AtikApp.durum());
+    K('AtikOgret.durum: depolama localStorage', AtikOgret.durum().depolama === 'localStorage' && AtikOgret.durum().uyari === null, AtikOgret.durum());
+    gumCanvas();
+    sahne.desen = 'A';
+    await AtikApp.baslat();
+    K('yenileme sonrası baslat -> calisiyor', AtikApp.durum().durum === 'calisiyor');
+    AtikApp.ayarla({ aralikMs: 100 });
+    K('model bilgisi uyumlu, liste kaybolmadı', (await AtikApp.ogret.liste()).length === 3 && AtikOgret.durum().model.version === 2);
+    await bekleKosul(() => tahminSayisi >= 4, 60000);
+    const t = await kararliTahmin(4, 60000);
+    K('yenileme sonrası A tanınıyor', t && t.kaynak === 'ogretilen' && t.etiket === 'Desen A', t && { k: t.kaynak, e: t.etiket, g: t.guven });
+    S.olcum.benzerlikYenilemeSonrasiA = t && t.urun ? +t.urun.benzerlik.toFixed(4) : null;
+    S.olcum.puanlarYenilemeSonrasiA = await puanRapor();
+    sahne.desen = 'B'; const hb = tahminSayisi + 4; await bekleKosul(() => tahminSayisi >= hb, 60000);
+    const tb = await kararliTahmin(4, 60000);
+    K('yenileme sonrası B tanınıyor', tb && tb.kaynak === 'ogretilen' && tb.etiket === 'Desen B', tb && { k: tb.kaynak, e: tb.etiket });
+
+    // Gerçek (sahte cihaz) kamera akışıyla: baslat + ornekCek + tanıma
+    AtikApp.durdur();
+    await bekle(300);
+    gumGercek();
+    await AtikApp.baslat();
+    K('sahte cihaz kamerasıyla baslat -> calisiyor', AtikApp.durum().durum === 'calisiyor', AtikApp.durum().durum);
+    AtikApp.ayarla({ aralikMs: 100 });
+    S.olcum.sahteKameraBoyut = video().videoWidth + 'x' + video().videoHeight;
+    await bekleKosul(() => tahminSayisi >= 8, 60000);
+    const rs = await AtikApp.ogret.ornekCek('Sahte test deseni', 'diger', 10);
+    K('sahte cihaz kamerasından ornekCek çalışır', rs.ok === true && rs.urun.ornek === 10, kisalt(rs));
+    const ts = await kararliTahmin(4, 60000);
+    S.olcum.sahteKameraTanima = ts && { kaynak: ts.kaynak, etiket: ts.etiket, guven: +ts.guven.toFixed(4) };
+    S.olcum.sahteKameraPuanlar = await puanRapor();
+    K('sahte cihaz kamerasında öğretilen deseni tanıyor', ts && ts.kaynak === 'ogretilen' && ts.etiket === 'Sahte test deseni', ts && { k: ts.kaynak, e: ts.etiket });
+    await AtikApp.ogret.arkaPlanCek(4);
+    AtikApp.durdur();
+    // Temizlik: sonraki çalıştırma temiz başlasın
+    await AtikApp.ogret.tumunuSil();
+    K('temizlik: tumunuSil', (await AtikApp.ogret.liste()).length === 0 && localStorage.getItem('futurespark.esyalar.v1') === null);
+  }
+
+  async function calistir() {
+    try {
+      S.tfSurum = tf.version_core; S.backend = tf.getBackend();
+      S.userAgent = navigator.userAgent;
+      if (ASAMA === 1) { await asama1(); } else { await asama2(); }
+    } catch (e) {
+      S.hatalar.push('test istisnasi: ' + (e && e.stack || e));
+    }
+    S.toplamMs = Math.round(performance.now() - t0);
+    S.ogretOlayiSayisi = ogretOlaylari.length;
+    S.bitti = true;
+    S.basarisiz = S.kontroller.filter((k) => !k.tamam).map((k) => k.ad);
+    document.title = 'BITTI ' + (S.hatalar.length || S.basarisiz.length ? 'HATA' : 'TAMAM');
+    yaz();
+    window.__bitti = true;
+  }
+  window.addEventListener('load', () => setTimeout(calistir, 100));
+})();
+</script>
+</body>
+</html>

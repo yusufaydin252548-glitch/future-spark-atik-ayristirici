@@ -1,0 +1,20 @@
+# Bağımlılıklar ve Netlify'ın yerel klasörü
+node_modules/
+.netlify/
+.env
+.env.*
+*.log
+
+# Derleme çıktıları (test/offline-build.py ile yeniden üretilir)
+/yayin/
+/offline/
+
+# Ekip içi dosyalar
+/.agents/
+/teslim/
+/SOZLESME.md
+/PROJE_PLANI.md
+/site/ogretmen.html
+/site/ogretmen.js
+/materyal/kullanma-kilavuzu-basit.md
+/materyal/kullanma-kilavuzu-basit.pdf
